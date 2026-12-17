@@ -1,0 +1,64 @@
+{
+  "act": "III",
+  "title": "Changing Lanes",
+  "chapter": "5–7",
+  "levels": [
+    {
+      "id": "3.1",
+      "name": "Up to GEO",
+      "brief": "Hohmann transfer to geostationary orbit.",
+      "text": "Relay-1 belongs in geostationary orbit, 35,786 km up, where one orbit takes a sidereal day. Hohmann: one burn here stretches the far side up to GEO, half an orbit's coast (5.3 h) climbs there, and a burn at apoapsis rounds the orbit off. Stage 2 has 28% of its propellant left after the ascent, enough for the first burn. The second belongs to the new kick motor, a solid that burns all its propellant at once: load it for exactly the Δv that burn needs, m₀/m_f = e^(Δv/vₑ).",
+      "goal": { "type": "orbit", "altitudeKm": 35786, "altitudeToleranceKm": 500, "inclinationDeg": 0, "inclinationToleranceDeg": 0.5, "maxBurns": 2 },
+      "start": { "type": "orbit", "altitudeKm": 200, "inclinationDeg": 0, "upperFuelFraction": 0.28 },
+      "hardware": ["kick"],
+      "lossAllowanceKmS": 0.03,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["ignition", "seco", "kick-ignition", "kick-burnout"],
+      "secondStar": { "metric": "e", "max": 0.005, "label": "e < 0.005" },
+      "precision": { "metric": "e", "max": 0.002, "label": "e < 0.002" }
+    },
+    {
+      "id": "3.2",
+      "name": "The Long Way",
+      "brief": "Three burns that beat two: bi-elliptic.",
+      "text": "The goal is a circular orbit 125,185 km up, twenty times the parking orbit's radius. Stage 2 has 38.5% of its propellant left: about 4.11 km/s with Hydrolox. A Hohmann needs 4.16. Go further out first: burn to a turn-around radius r_b past the goal, lift periapsis there, where the vehicle crawls, then brake into the circle. Pick r_b in the Design view. It costs days of coasting.",
+      "goal": { "type": "orbit", "altitudeKm": 125184.6, "altitudeToleranceKm": 1500, "inclinationDeg": 0, "inclinationToleranceDeg": 0.5, "maxBurns": 3 },
+      "start": { "type": "orbit", "altitudeKm": 200, "inclinationDeg": 0, "upperFuelFraction": 0.385 },
+      "biElliptic": { "minRatio": 20, "maxRatio": 58, "defaultRatio": 20 },
+      "lossAllowanceKmS": 0.025,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["ignition", "seco", "relight", "seco", "relight", "seco"],
+      "secondStar": { "metric": "e", "max": 0.005, "label": "e < 0.005" },
+      "precision": { "metric": "dvOverIdealPct", "max": 1, "label": "Δv within 1% of the ideal for your r_b" }
+    },
+    {
+      "id": "3.3",
+      "name": "Tilt at the Node",
+      "brief": "Turn the plane where the orbit is slowest.",
+      "text": "Kestrel Point sits at 28.5° N, so the parking orbit is tilted 28.5° to the equator, and geostationary orbit lies in the equator. Turning a velocity through Δi costs 2v·sin(Δi/2): 3.83 km/s here at 7.8 km/s, more than the whole transfer. At GTO apoapsis the vehicle crawls at 1.6 km/s, and the kick motor burns there anyway. Aim that burn along the velocity still to gain and it rounds off the orbit and turns the plane at once. Burn 1 goes at a node, so apoapsis lands on the line of nodes.",
+      "goal": { "type": "orbit", "altitudeKm": 35786, "altitudeToleranceKm": 500, "inclinationDeg": 0, "inclinationToleranceDeg": 0.1, "maxBurns": 2 },
+      "start": { "type": "orbit", "altitudeKm": 200, "inclinationDeg": 28.5, "upperFuelFraction": 0.28 },
+      "hardware": ["kick"],
+      "lossAllowanceKmS": 0.03,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["ignition", "seco", "kick-ignition", "kick-burnout"],
+      "secondStar": { "metric": "e", "max": 0.005, "label": "e < 0.005" },
+      "precision": { "metric": "incErrorDeg", "max": 0.02, "label": "i within 0.02° of the equator" }
+    },
+    {
+      "id": "3.4",
+      "name": "Slot",
+      "brief": "Drift to a GEO longitude with small thrusters.",
+      "text": "Relay-1 is on station at 60° E. Its operators want it at 75° E. To move along an orbit, change its period: one sidereal day keeps it over one longitude, a shorter period drifts it east by 360° · (T₀ − T) / T₀ every revolution. Its own four 22 N hydrazine thrusters brake it into a drift orbit and, whole revolutions later, back at the same point, push it round again. Pick the days in the Design view: one day costs five times the hydrazine of five.",
+      "goal": { "type": "slot", "lonDeg": 75, "lonTolDeg": 0.1, "driftMaxDegDay": 0.05, "eMax": 0.001, "incMaxDeg": 0.1, "withinDays": 6, "maxBurns": 4 },
+      "start": { "type": "orbit", "altitudeKm": 35786.03, "inclinationDeg": 0, "raanDeg": 60, "satelliteOnly": true },
+      "hardware": ["sat"],
+      "phasing": { "minDays": 1, "maxDays": 5, "defaultDays": 2 },
+      "lossAllowanceKmS": 0.002,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["thrusters-on", "thrusters-off", "thrusters-on", "thrusters-off"],
+      "secondStar": { "metric": "lonErrorDeg", "max": 0.03, "label": "within 0.03° of 75° E" },
+      "precision": { "metric": "dvOverIdealPct", "max": 10, "label": "Δv within 10% of the ideal for your days" }
+    }
+  ]
+}

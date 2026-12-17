@@ -1,0 +1,151 @@
+# DELTA-V · Campaign plan (all acts)
+
+This plan covers the whole course, from the first hop to other stars. It
+keeps the vehicle steady: the Kestrel stack of Acts I–II (boosters, Stage 1,
+Stage 2, the Relay-1 payload) stays the base of every act. Each act adds new
+hardware on top of it or in place of the payload, only where a topic needs
+it. Vehicle choices may change later. The rules from the build spec hold
+throughout:
+
+- No faked orbital numbers.
+- Every HUD number comes from sim state and carries units.
+- Every level has a headless test that flies it to ★★★.
+
+Ten acts. Acts I and II are built. The mockup's eight acts are kept in
+order, with two new ones inserted for landing and parachutes: IV Coming Home
+and VII Touchdown.
+
+| Act | Title | Teaches | New hardware |
+|---|---|---|---|
+| I ✓ | Gravity Well | Δv, the rocket equation, staging, launch sites | Solid boosters, kerolox |
+| II ✓ | Shape of Falling | Vis-viva, the six elements, ground track, Kepler's equation | Hydrolox |
+| III ✓ | Changing Lanes | Hohmann, bi-elliptic, plane change, phasing | Apogee kick motor (solid), satellite thrusters (monoprop) |
+| IV | Coming Home | Deorbit, the re-entry corridor, heating and g-load, parachutes, booster landing | Capsule with heat shield, retro pack, drogue and main parachutes, S1 legs and grid fins |
+| V | Meeting Up | Rendezvous: phasing, Lambert, navigation, docking | RCS translation quads, docking port |
+| VI | Leaving Home | Patched conics, SOI, porkchop plots, gravity assist, Oberth | Nuclear thermal, ion with xenon tanks |
+| VII | Touchdown | Landing under other gravities and airs: Moon, Mars, Titan | Lander (deep-throttle engine, legs, radar), aeroshell, supersonic parachute |
+| VIII | Real Orbits | Perturbations: J₂, Molniya, drag decay | Drag sail |
+| IX | Three Bodies | CR3BP: Lagrange points, halo orbits, ballistic capture | None (ion and hydrolox) |
+| X | Other Stars | Heavy gravity, n-body, open sandbox | Heavy boosters (6), fusion drive |
+
+## Hardware ladder
+
+The base stack never changes shape. New parts sit in three places:
+
+1. **On top of Stage 2 (upper modules):** kick motor, capsule, lander, departure stage.
+2. **On the payload (spacecraft systems):** thrusters, RCS quads, docking port, sensors, drag sail.
+3. **On the core (recovery):** S1 landing legs and grid fins, extra boosters.
+
+A level lists the hardware it flies (`hardware: [...]`), so earlier levels
+keep their exact vehicle. Every part gets a Design-view row, a Launch-view
+model, a mass and a Δv line.
+
+| Part | Act | Numbers | Why it is there |
+|---|---|---|---|
+| Apogee kick motor | III | Solid, Isp 292 s, 68 kN, 0–2,400 kg propellant (off-loadable), case 150 kg | It burns all its propellant once, so the player sizes the load with the rocket equation |
+| Satellite thrusters | III | Hydrazine monoprop, Isp 220 s, 4 × 22 N, 150 kg | Small, slow, precise Δv: phasing and trims; minutes-long burns |
+| Capsule | IV | 3,500 kg, 3.9 m blunt body, ablative heat shield, CG offset for L/D ≈ 0.3 | Re-entry heating, g-load and lift steering |
+| Retro pack | IV | 3 × 6 kN solids, Isp 230 s, 0–500 kg propellant (off-loadable), 60 kg case; 296 m/s full on the 3.5 t capsule | Deorbit Δv: its load sets the entry angle |
+| Drogue and main parachutes | IV, VII | Drogues: 2 × 7 m, Cd 0.55, fill in 2 s, tear above Mach 1.5 or 8 kPa. Mains: 3 × 25 m, Cd 0.8, fill in 5 s, tear above Mach 0.5 or 1.8 kPa. Autopilot opens them at 8 km and 3 km | Terminal velocity v = √(2mg / ρCdA); deploy-limit windows |
+| S1 legs and grid fins | IV | 2,000 kg; kerolox restart, 40–100% throttle on 1 engine | Booster landing: boost-back and hoverslam timing |
+| RCS translation quads | V | Monoprop, 4 × 4 × 440 N | Relative motion (CW), docking limits |
+| Nuclear thermal | VI | Isp 900 s, 110 kN (already in the catalog) | High-Isp departures |
+| Ion (Hall) | VI | Isp 1,800 s, 2 N (catalog) plus xenon tanks and solar arrays | Low-thrust spirals: Δv is not Hohmann |
+| Lander | VII | Descent stage with hypergolic engine, 10–100% throttle, Isp 311 s, legs, radar altimeter. Ascent stage. | Powered descent; hover throttle follows local g |
+| Aeroshell + supersonic parachute | VII | 70° sphere-cone; DGB parachute below Mach 2.2 | Mars EDL: the air is too thin to land on a parachute alone |
+| Drag sail | VIII | 10 m², 20 kg | Drag decay that the player controls |
+| Heavy boosters | X | 6 boosters, stretched core | Escaping a 2.5 g world |
+| Fusion drive | X | Isp 20,000 s (fiction, flagged as such) | Endgame |
+
+## Acts and missions
+
+Numbers are two-body ideals unless stated, μ⊕ = 398,600.4418 km³/s². Each
+becomes a test assertion when its level is built.
+
+### III · Changing Lanes (transfers)
+Detail in [act3-plan.md](act3-plan.md). Every level starts in a 200 km
+parking orbit on the Act II upper stage, with the residual propellant the
+ascent left.
+
+- **3.1 Up to GEO.** Hohmann: Δv₁ 2,454.6 m/s from Stage 2, coast 5.26 h, Δv₂ 1,477.3 m/s from the kick motor. The player off-loads the kick motor to about 1,317 kg: e^(Δv/vₑ) sizes it.
+- **3.2 The Long Way.** Bi-elliptic to r₂ = 20 r₁. The upper stage holds 4.10 km/s: too little for the Hohmann (4,162 m/s), enough for a bi-elliptic through r_b = 60 r₁ (4,054 m/s).
+- **3.3 Tilt at the Node.** From 28.5°: combine the plane change with circularisation at apoapsis. 1,836.5 m/s from the kick motor, against 3,832 m/s for turning the plane in LEO. As built: Stage 2 burns at the descending node (u = 180°); the kick motor steers along the velocity to be gained, its burn centred on the ascending node (u = 0), so the out-of-plane swing during the turn is symmetric (i ends within 0.01°). Above the air the steering loss counts only in-plane misalignment: the out-of-plane thrust is the plane change itself, not a loss.
+- **3.4 Slot.** GEO longitude phasing with the satellite alone (Stage 2 and the kick motor long gone), on its hydrazine thrusters: 4 × 22 N, Isp 220 s, 150 kg, 172.7 m/s. Moving 15° east costs 2 × 44.6 m/s in one day, 2 × 21.8 in two, 2 × 8.6 in five (vis-viva; T₁ = T₀(1 − Δλ/360N)). The player picks 1–5 days in the Design view's phasing planner; the goal allows 6 days, ±0.1° and drift ≤ 0.05°/day. Fuel trades against time.
+
+### IV · Coming Home (re-entry, parachutes, booster landing)
+- **4.1 Deorbit.** The retro burn sets the entry flight-path angle γ at 120 km. There is a corridor: too shallow skips out, too steep exceeds the g and heat limits. The HUD shows γ, g-load, heat flux (Sutton–Graves q̇ = k√(ρ/rₙ)v³) and total heat load against the shield budget.
+- **4.2 Under Canopy.** Drogue then mains, each inside its Mach and q window. Wrong timing tears the canopy or lands hard. Splashdown under 9 m/s.
+- **4.3 Pinpoint.** Land in a 20 km circle. Downrange is set by deorbit timing; crossrange by bank angle, rolling the capsule's lift vector.
+- **As built (M9a–c, 2026-12-16).** Speed of sound from the US-76 temperature profile; density stays exponential. Capsule "Wren": 3,500 kg, 3.9 m, nose radius 4.7 m, Cd(Mach) table, L/D up to 0.3 hypersonic (0 subsonic), trim α 20°, bank rate 15°/s, lost above 25 m/s at contact. The entry is predicted on the flight's own force model (`sim/entry.ts`): the Design view's Entry planner flies the retro burn (finite, centred on its time) and the entry to the water in a few ms, and matches the flight to 0.01 g and 0.1 MJ/m². 4.1 from 300 km: half a pack (153 m/s, γ −2.15° at 120 km) gives 2.78 g and 72 MJ/m²; a full pack 4.7 g (over the 4 g limit); a fifth 122 MJ/m² (burns through). 4.2 fixes the load at half; the player opens the canopies with Space (jolt 4.0 g on the plan, splash 6.9 m/s). 4.3: a numeric predictor-corrector (`sim/entryGuidance.ts`) solves the lift share cos φ every 4 s and reverses the bank on a shrinking crossrange deadband; the player picks the burn time (T+20:00–30:00). At T+25:00 it splashes 0.2 km from the ship; every second earlier or later moves the splash ≈ 7.1 km.
+- **4.4 Booster Back.** S1 returns after staging: flip, boost-back, entry burn, then a hoverslam onto the pad. The engine throttles only to 40%, so a full-thrust stop costs Δv = √(2·h·(a − g)) and has to start at the right height.
+- **As built (M9d, 2026-12-16).** The flight begins at staging, flown from the pad on the standard stack (lofted, turn ending at 120 km) until Stage 1 is down to a 31 t reserve: T+158 s, 73 km, 1.90 km/s, 80 km downrange, γ 26°. Stage 1 carries legs and grid fins (+2 t dry). Simplifications: on its own the booster's attitude is held by its flight computer (the axis turns at 10°/s, no rotational dynamics); drag acts along the air-relative velocity (C_d 1.0 on the core section) and the grid fins give lift up to 0.15 of the drag across it; no q·α breakup. Burns: boostback on 9 engines (throttled to ≤ 5 g, 2,299 m/s, 23.4 t), entry burn on 3 below 55 km down to 0.9 km/s (620 m/s, 4.0 t), landing burn on 3 with a 40% floor (1.48× the weight at the floor: it cannot hover). The boostback steers on a point-mass impact predictor (sim/booster.ts, RK4 at 0.5 s, entry burn included) that matches the sim's own fall to within 1 km. The landing burn throttles on a constant-deceleration profile and diverts with ZEM/ZEV, tilting at most 15° (3° in the last 200 m). Touchdown limits 6 m/s down, 2 m/s sideways, 10°; pad radius 25 m. The player picks the ignition height in the Design view's Landing planner: it lands lit between 1.44 and 3.75 km; at 2 km it touches down at 1.4 m/s, 6.2 m from the centre, on 1,933 kg (★★ ≤ 10 m, ★★★ < 2,000 kg); the default 4 km stops 76 m up and falls, 1 km hits at 13 m/s.
+
+### V · Meeting Up (rendezvous)
+- **5.1 Catch-up.** Phasing orbit to a target 30° ahead: the 2.3 idea again, now between two craft.
+- **5.2 Lambert.** Intercept in a fixed time: the two-point boundary problem. The game solves it and shows the solution's Δv.
+- **5.3 Noisy Eyes.** Navigate on noisy range and angle measurements. A Kalman filter's covariance ellipse shrinks as data comes in.
+- **5.4 Soft Dock.** The last 200 m in the target's LVLH frame with the Clohessy–Wiltshire equations. Contact limits: closing 0.03–0.15 m/s, lateral < 0.1 m, angle < 2°.
+
+### VI · Leaving Home (patched conics)
+- **6.1 Moonshot.** TLI from LEO (≈ 3.13 km/s), SOI switch at 66,100 km, lunar orbit insertion (≈ 0.8 km/s for 100 km).
+- **6.2 Red Window.** Earth to Mars from a porkchop plot (C3 ≈ 8.7 km²/s² at the 2033 window). The ion stage shows why low thrust is not Hohmann.
+- **6.3 Slingshot.** Venus or Earth gravity assist. The B-plane aim sets the turn angle δ = 2 asin(1 / (1 + rₚv∞²/μ)).
+- **6.4 Europa Capture.** Oberth: capture burns deep in Jupiter's well, about 0.9 km/s at 5 R_J against several km/s far out.
+
+### VII · Touchdown (other gravities and airs)
+- **7.1 Moon: Powered Descent.** Descent from 15 km periapsis. g = 1.62 m/s², so the hover throttle is m·g/T. Touchdown under 2 m/s vertical, 1 m/s lateral, < 8° tilt.
+- **7.2 Mars: Seven Minutes.** Aeroshell entry, supersonic parachute below Mach 2.2, heat shield jettison, then powered landing. ρ₀ = 0.020 kg/m³ and H = 11.1 km, so the parachute alone still hits at about 60 m/s. The player must find this, not be told.
+- **7.3 Titan: Long Float.** g = 1.35 m/s² and ρ₀ = 5.4 kg/m³: a parachute alone lands at about 5 m/s. Thick air with low gravity is the reverse of Mars.
+- **7.4 Ride Home.** Lunar ascent stage to rendezvous with an orbiter (Act V skills, 1.62 m/s² gravity).
+
+### VIII · Real Orbits (perturbations)
+- **8.1 Sun-Sync.** J₂ node drift: choose i so that Ω̇ = 0.9856°/day (≈ 97.4° at 600 km).
+- **8.2 Molniya.** 63.4° freezes ω. Any other inclination lets apogee drift off the target hemisphere.
+- **8.3 Decay.** Drag lifetime and the solar-activity spread. Deploy the drag sail to reenter within 25 years.
+
+### IX · Three Bodies (CR3BP)
+- **9.1 L1.** Jacobi constant and zero-velocity curves: the energy needed to reach L1.
+- **9.2 Halo L2.** Station-keeping on an unstable halo orbit (tiny trims, as with real L2 missions).
+- **9.3 Ballistic Capture.** Low-energy lunar transfer: cheaper than Hohmann and slower.
+
+### X · Other Stars
+- **10.1 Heavy World.** 2.5 g surface: the base stack cannot lift off. Six heavy boosters and the rocket equation's tyranny.
+- **10.2 Two Suns.** Circumbinary orbit under full n-body gravity. Which orbits stay stable?
+- **10.3 Open Galaxy.** Sandbox with the fusion drive.
+
+## Model changes, in the order they are needed
+
+Each change is additive. Earth defaults leave every earlier level and test
+unchanged. The Act I–II level tests are the regression gate for every
+milestone.
+
+| Act | Sim change |
+|---|---|
+| III | Kick stage (a fourth stage id). In-orbit separations: debris on orbits clear of the air coast on rails with the vehicle. Planned burns on a solid: lit half a burn before the point, cannot be cut. 10,000× rails warp. Deep zoom. Velocity-to-be-gained steering. Slot goal. Monoprop thrusters with long low-thrust burns. |
+| IV | US-76 temperature, so speed of sound and Mach. Mach-dependent Cd of blunt bodies. Capsule lift from CG offset, with bank angle. Sutton–Graves heating, heat load and ablator budget. g-load limit. Parachute model: deploy windows, inflation, Cd·A, tearing. Surface contact: splashdown and landing-leg limits. In-air restart and minimum throttle. Grid-fin aero control. |
+| V | A second propagated vehicle (target), the LVLH frame, translation RCS (6-DOF keys), contact limits, a Lambert solver, a measurement model and a Kalman filter. |
+| VI | **Body abstraction:** μ, radius, rotation, atmosphere model, J₂, SOI radius and Kepler ephemeris per body, replacing the Earth constants one call site at a time. Then patched conics with SOI frame switching (on rails too), heliocentric view and zoom, porkchop grid. Low-thrust burns under warp (step size adapted to thrust). |
+| VII | Surface gravity and air per body (Mars, Titan); the lander's 10–100% throttle; radar altitude over the surface; landing-contact limits; aeroshell and supersonic parachute; powered-descent guidance for the autopilot. |
+| VIII | J₂ in the integrator and its secular rates on rails; drag with solar activity; a long-duration decay run with averaged elements. |
+| IX | CR3BP integrator in the rotating frame, Jacobi constant, Lagrange points, differential correction for halos, zero-velocity-curve view. |
+| X | n-body integrator (adaptive step); custom bodies (2.5 g world, binary star). |
+
+## Milestones
+
+One milestone per hand-off. Each must pass tsc, lint, vitest and build, plus
+a browser pass at 1440 × 900 (60 fps, < 150 draw calls).
+
+| Milestone | Scope |
+|---|---|
+| M8a ✓ | Kick motor stage. In-orbit separation on rails. Solid planned burns. Level-defined hardware and residual Stage 2 propellant. Level **3.1 Up to GEO**. |
+| M8b ✓ | 10,000× warp, deep zoom. Level 3.2 bi-elliptic (transfer planner, r_b 20–58 r₁). |
+| M8c ✓ | Velocity-to-be-gained burns, node burn points, line of nodes in the scene. Level 3.3 plane change. |
+| M8d ✓ | Satellite stage `sat` (hydrazine thrusters), slot goal, phasing planner. Level 3.4 phasing. |
+| M9a–c ✓ | Act IV: Mach, heating, capsule, retro pack, parachutes, splashdown, entry planner, lift guidance. Levels 4.1–4.3. |
+| M9d ✓ | Booster landing: legs, grid fins, 3-of-9 engine relights, 40% throttle floor, impact predictor, landing planner. Level 4.4. |
+| M10a–d | Act V: second vehicle, LVLH, RCS translation, Lambert, Kalman, docking. |
+| M11a–d | Act VI: body abstraction, patched conics, heliocentric view, ion spirals. |
+| M12a–d | Act VII: Moon, Mars, Titan descent; lunar ascent. |
+| M13 | Act VIII perturbations. |
+| M14 | Act IX CR3BP. |
+| M15 | Act X n-body and the sandbox. |

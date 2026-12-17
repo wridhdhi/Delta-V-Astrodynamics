@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  * {
+    @apply border-line;
+  }
+}
+
+@layer components {
+  /* Glass HUD card. Matches the mockup .card exactly. */
+  .hud-card {
+    @apply pointer-events-auto rounded-2xl border border-white/60 shadow-card backdrop-blur-md;
+    /* --hud-alpha: the Panel opacity setting. */
+    background-color: rgb(255 255 255 / var(--hud-alpha, 0.95));
+  }
+  /* Over the dark Space sky see-through cards turn grey: never below 80% white there. */
+  [data-sky='dark'] .hud-card {
+    @apply border-white/80;
+    background-color: rgb(255 255 255 / max(var(--hud-alpha, 0.95), 0.8));
+  }
+  /* Small uppercase label used above stat values. */
+  .hud-label {
+    @apply text-2xs font-medium uppercase tracking-[0.08em] text-muted;
+  }
+  /* Bordered row inside a card. */
+  .hud-row {
+    @apply rounded-xl border border-line bg-white;
+  }
+  /* Segmented control track. */
+  .seg-track {
+    @apply flex rounded-[10px] bg-fill p-[3px];
+  }
+}

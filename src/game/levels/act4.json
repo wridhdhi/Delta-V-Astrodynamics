@@ -1,0 +1,67 @@
+{
+  "act": "IV",
+  "title": "Coming Home",
+  "chapter": "8",
+  "levels": [
+    {
+      "id": "4.1",
+      "name": "Deorbit",
+      "brief": "Thread the re-entry corridor with the retro pack.",
+      "text": "Wren is coming home from a 300 km orbit. The retro pack on its heat shield fires once against the velocity and lowers perigee into the air. Its Δv sets the flight-path angle γ at 120 km, where entry begins. Too shallow, and the capsule skims the thin air for minutes until the heat load chars through the shield. Too steep, and it dives into thick air at full speed and the deceleration crushes the crew. The pack comes full: off-load it in the Design view to fly the corridor between.",
+      "goal": { "type": "entry", "gMax": 4, "heatLoadMaxMJ": 100, "splashMaxMs": 9 },
+      "start": { "type": "orbit", "altitudeKm": 300, "inclinationDeg": 51.6 },
+      "hardware": ["capsule", "retro"],
+      "retro": { "atS": 120 },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": true, "circularize": false, "entry": "lift-up" },
+      "breakpoints": ["retro-fire", "retro-burnout", "entry-interface", "peak-heating", "drogue", "mains", "splashdown"],
+      "secondStar": { "metric": "heatLoadPct", "max": 80, "label": "heat load under 80% of the shield" },
+      "precision": { "metric": "peakG", "max": 3, "label": "peak deceleration under 3 g" }
+    },
+    {
+      "id": "4.2",
+      "name": "Under Canopy",
+      "brief": "Drogues, then mains, each inside its window.",
+      "text": "The autopilot flies the entry; the parachutes are yours. Space opens the drogues, then the mains. A canopy opened above its limits tears: the drogues hold below Mach 1.5 and 8 kPa of dynamic pressure, the mains below Mach 0.5 and 1.8 kPa. The drogues steady the capsule and slow it enough for the mains. The three mains slow it to a splashdown under 9 m/s, but they take five seconds to fill. Each canopy jolts the capsule as it opens: the faster it is going, the harder the jolt.",
+      "goal": { "type": "entry", "gMax": 6, "heatLoadMaxMJ": 120, "splashMaxMs": 9 },
+      "start": { "type": "orbit", "altitudeKm": 300, "inclinationDeg": 51.6 },
+      "hardware": ["capsule", "retro"],
+      "retro": { "atS": 120, "fill": 0.5 },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false, "entry": "lift-up" },
+      "breakpoints": ["retro-fire", "entry-interface", "drogue", "mains", "splashdown"],
+      "secondStar": { "metric": "canopyG", "max": 4.3, "label": "canopy jolts under 4.3 g" },
+      "precision": { "metric": "splashMs", "max": 7.5, "label": "splashdown under 7.5 m/s" }
+    },
+    {
+      "id": "4.3",
+      "name": "Pinpoint",
+      "brief": "Splash down inside a 20 km circle.",
+      "text": "The recovery ship waits in the Pacific. The retro burn time sets roughly where the capsule comes down: every second later lands it about 7 km further on. Lift steers the rest. The autopilot rolls the capsule to point its lift: up to fly further, down to fall shorter, to one side to move the track across. It reverses the bank to keep the track on the ship. Pick the burn time in the Design view so the ship lies within reach of the lift.",
+      "goal": { "type": "entry", "gMax": 8, "heatLoadMaxMJ": 120, "splashMaxMs": 9, "target": { "name": "Recovery ship", "latDeg": -1.52, "lonDeg": 169.77, "radiusKm": 20 } },
+      "start": { "type": "orbit", "altitudeKm": 300, "inclinationDeg": 51.6 },
+      "hardware": ["capsule", "retro"],
+      "retro": { "atS": 1200, "minS": 1200, "maxS": 1800, "fill": 0.6 },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": true, "circularize": false, "entry": "target" },
+      "breakpoints": ["retro-fire", "entry-interface", "peak-heating", "mains", "splashdown"],
+      "secondStar": { "metric": "missKm", "max": 5, "label": "within 5 km of the ship" },
+      "precision": { "metric": "missKm", "max": 2, "label": "within 2 km of the ship" }
+    },
+    {
+      "id": "4.4",
+      "name": "Booster Back",
+      "brief": "Fly Stage 1 back to the pad.",
+      "text": "Stage 1 separates 157 s after liftoff, 73 km up at 1.9 km/s and 80 km downrange, with 31 t of kerolox kept back for the way home. The flight computer flips it and burns back toward the pad on all nine engines, then lights three for an entry burn that takes the edge off the fall. The landing burn is yours. Three engines throttle down only to 40%, and even there they push the near-empty booster at about 1.5 times its weight: it cannot hover. Lit too high, it stops in mid-air and falls. Lit too low, even full thrust cannot stop it. Pick the height in the Design view.",
+      "goal": { "type": "landing", "padRadiusM": 25 },
+      "staging": { "s1FuelKg": 31000, "turnEndKm": 120 },
+      "hardware": ["legs"],
+      "landing": { "atM": 4000, "minM": 500, "maxM": 6000 },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "booster", "targetAltitudeKm": 200, "gravityTurn": true, "autoStage": true, "circularize": false },
+      "breakpoints": ["stage-sep", "boostback", "entry-burn", "landing-burn", "touchdown"],
+      "secondStar": { "metric": "missM", "max": 10, "label": "within 10 m of the pad's centre" },
+      "precision": { "metric": "landingFuelKg", "max": 2000, "label": "landing burn under 2,000 kg of kerolox" }
+    }
+  ]
+}

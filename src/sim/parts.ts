@@ -1,0 +1,99 @@
+/**
+ * Part catalog: pure data. Masses are tuned so the default stack gives
+ * liftoff 246 t, TWR 1.38 and ≈ 10.0 km/s (see vehicle.test.ts).
+ */
+
+export type EngineId = 'solid' | 'akm' | 'retro' | 'hydrazine' | 'kerolox' | 'keroloxVac' | 'hydrolox' | 'nuclear' | 'ion' | 'fusion'
+
+export interface EngineSpec {
+  id: EngineId
+  name: string
+  /** Sea-level and vacuum specific impulse, s. */
+  ispSl: number
+  ispVac: number
+  /** Vacuum thrust per engine, N. Mass flow is fixed: ṁ = T_vac / (Isp_vac g₀). */
+  thrustVac: number
+  /** Mass per engine, kg (solid casing mass lives in the booster). */
+  mass: number
+  solid: boolean
+  /** Act in which the engine unlocks. Act I engines start unlocked. */
+  unlockAct: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VIII'
+  note?: string
+}
+
+export const ENGINES: Record<EngineId, EngineSpec> = {
+  solid: {
+    id: 'solid', name: 'Solid booster', ispSl: 250, ispVac: 270, thrustVac: 648_000, mass: 0, solid: true, unlockAct: 'I',
+    note: 'Fixed fuel. Cannot throttle or shut down.',
+  },
+  akm: {
+    // A Star-48-class apogee kick motor: one solid grain, off-loadable before flight.
+    id: 'akm', name: 'Kick motor', ispSl: 0, ispVac: 292, thrustVac: 68_000, mass: 0, solid: true, unlockAct: 'III',
+    note: 'Solid upper stage. Burns all its propellant once: load only what the burn needs.',
+  },
+  retro: {
+    // Three small solids strapped to the capsule's heat shield: the deorbit burn. Off-loadable like the kick motor.
+    id: 'retro', name: 'Retro pack', ispSl: 210, ispVac: 230, thrustVac: 6_000, mass: 0, solid: true, unlockAct: 'IV',
+    note: 'Three 6 kN solids on the heat shield. Fire once against the velocity, then drop the pack.',
+  },
+  hydrazine: {
+    // Relay-1's own thrusters: monopropellant hydrazine over a catalyst bed, pressure-fed (no ullage).
+    id: 'hydrazine', name: 'Hydrazine thrusters', ispSl: 0, ispVac: 220, thrustVac: 22, mass: 0, solid: false, unlockAct: 'III',
+    note: 'On the satellite: four 22 N monoprop thrusters for drift and station keeping.',
+  },
+  kerolox: {
+    id: 'kerolox', name: 'Kerolox', ispSl: 311, ispVac: 340, thrustVac: 258_700, mass: 470, solid: false, unlockAct: 'I',
+  },
+  keroloxVac: {
+    id: 'keroloxVac', name: 'Kerolox vac', ispSl: 220, ispVac: 348, thrustVac: 420_000, mass: 550, solid: false, unlockAct: 'I',
+    note: 'Vacuum nozzle. Flow separates at sea level.',
+  },
+  hydrolox: {
+    id: 'hydrolox', name: 'Hydrolox', ispSl: 366, ispVac: 450, thrustVac: 300_000, mass: 650, solid: false, unlockAct: 'II',
+  },
+  nuclear: {
+    id: 'nuclear', name: 'Nuclear thermal', ispSl: 380, ispVac: 900, thrustVac: 110_000, mass: 2_500, solid: false, unlockAct: 'V',
+  },
+  ion: {
+    id: 'ion', name: 'Ion (Hall)', ispSl: 0, ispVac: 1_800, thrustVac: 2, mass: 150, solid: false, unlockAct: 'V',
+    note: 'Vacuum only. Newtons of thrust.',
+  },
+  fusion: {
+    id: 'fusion', name: 'Fusion (fiction)', ispSl: 0, ispVac: 20_000, thrustVac: 500_000, mass: 8_000, solid: false, unlockAct: 'VIII',
+    note: 'Fiction. Endgame drive.',
+  },
+}
+
+/** Order for the Parts list (by vacuum Isp). */
+export const ENGINE_ORDER: EngineId[] = ['solid', 'akm', 'kerolox', 'keroloxVac', 'hydrolox', 'nuclear', 'ion', 'fusion']
+
+export type PayloadId = 'relay1' | 'capsule'
+
+export interface PayloadSpec {
+  id: PayloadId
+  name: string
+  mass: number
+}
+
+export const PAYLOADS: Record<PayloadId, PayloadSpec> = {
+  relay1: { id: 'relay1', name: 'Relay-1', mass: 1_800 },
+  /** The Wren crew capsule (Act IV): blunt body, ablative heat shield, drogue and main parachutes. */
+  capsule: { id: 'capsule', name: 'Wren', mass: 3_500 },
+}
+
+/** Fixed hardware per stage slot. Tank capacity is fixed; the slider sets the fill. */
+export const SLOTS = {
+  s1: { engineCount: 9, tankCapacity: 141_000, tankDry: 9_770, diameter: 3.7 },
+  s2: { engineCount: 1, tankCapacity: 28_400, tankDry: 4_650, diameter: 3.7 },
+  booster: { casingDry: 4_100, fuel: 23_100, diameter: 1.8 },
+  /** Apogee kick motor between Stage 2 and the payload: case, the most propellant it holds, diameter. */
+  kick: { caseDry: 150, capacity: 2_400, diameter: 1.24 },
+  /** The satellite's own propulsion: four thrusters and a hydrazine tank (part of the payload's dry mass), propellant capacity. */
+  sat: { thrusters: 4, capacity: 150 },
+  /** Retro pack on the capsule's heat shield (in the kick motor's place): motors, case, the most propellant it holds. */
+  retro: { motors: 3, caseDry: 60, capacity: 500 },
+  fairing: { mass: 1_200 },
+} as const
+
+/** Drag coefficient for all bodies (no Mach dependence in the MVP). */
+export const CD = 0.5

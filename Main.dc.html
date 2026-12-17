@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Delta-V — story and level map</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1D4ED8}a:hover{color:#111827}
+.clay{background:rgba(255,255,255,.85);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-radius:16px;border:1px solid rgba(255,255,255,.6);box-shadow:0 8px 30px rgba(0,0,0,.04)}
+.chip{background:#F3F4F6;border-radius:999px;border:1px solid #E5E7EB}
+.grid-bg{background-color:#ECEEF1;background-image:linear-gradient(rgba(17,24,39,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(17,24,39,.035) 1px,transparent 1px);background-size:48px 48px;font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div class="grid-bg" style="width: 1440px; height: 1880px; box-sizing: border-box; padding: 72px 80px; display: flex; flex-direction: column; gap: 40px; font-family: Inter, sans-serif; color: #111827">
+
+<header style="display: flex; justify-content: space-between; align-items: flex-end; gap: 40px">
+<div style="display: flex; flex-direction: column; gap: 14px; max-width: 860px">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; letter-spacing: 0.14em; color: #1D4ED8">GAME DESIGN · STORY · LEVELS</div>
+<h1 style="margin: 0; font-family: Inter, sans-serif; font-size: 88px; line-height: 0.95; font-weight: 700; letter-spacing: -0.02em">DELTA-V<span style="color: #FF6B00">.</span><br>Escape the Well</h1>
+<p style="margin: 0; font-size: 20px; line-height: 1.5; color: #6B7280">A semi-3D web game that teaches astrodynamics. You learn each concept by flying it. Each level ends when you reach one clear goal.</p>
+</div>
+<div class="clay" style="padding: 24px 28px; display: flex; flex-direction: column; gap: 10px; width: 340px">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.12em; color: #6B7280">PLATFORM</div>
+<div style="font-size: 16px; line-height: 1.5">Web, Three.js + React Three Fiber. No accounts. Progress saves in the browser. A save code moves progress to a different device.</div>
+</div>
+</header>
+
+<section style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px">
+<div class="clay" style="padding: 28px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.12em; color: #1D4ED8">THE WORLD</div>
+<div style="font-size: 16px; line-height: 1.55; color: #374151">Year 2091. A solar storm burns out the relay satellites. Ground stations go dark. Kestrel Point spaceport still has one pad and one rocket.</div>
+</div>
+<div class="clay" style="padding: 28px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.12em; color: #1D4ED8">YOU</div>
+<div style="font-size: 16px; line-height: 1.55; color: #374151">You are a cadet flight engineer. You fly a hollow rocket with a satellite inside. Each tank drains as you burn. Fuel is your only currency.</div>
+</div>
+<div class="clay" style="padding: 28px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.12em; color: #1D4ED8">MENTOR · KEPLER</div>
+<div style="font-size: 16px; line-height: 1.55; color: #374151">KEPLER is the station flight computer. It pauses the flight at learning breakpoints. It shows the equation behind each event, with your live numbers.</div>
+</div>
+<div class="clay" style="padding: 28px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.12em; color: #1D4ED8">THE ARC</div>
+<div style="font-size: 16px; line-height: 1.55; color: #374151">Rebuild the relay net in Earth orbit. Then reach Mars and Jupiter. Then leave the Sun. The last act takes place around other stars.</div>
+</div>
+</section>
+
+<section style="display: grid; grid-template-columns: 1.6fr 1fr; gap: 24px">
+<div class="clay" style="padding: 28px 32px; display: flex; flex-direction: column; gap: 20px">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.12em; color: #6B7280">CORE LOOP · EVERY LEVEL</div>
+<div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+<div class="chip" style="padding: 12px 18px; font-size: 15px; font-weight: 600">1 Brief</div>
+<svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true"><path d="M1 6h16M12 1l5 5-5 5" fill="none" stroke="#1D4ED8" stroke-width="2"></path></svg>
+<div class="chip" style="padding: 12px 18px; font-size: 15px; font-weight: 600">2 Build in hangar</div>
+<svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true"><path d="M1 6h16M12 1l5 5-5 5" fill="none" stroke="#1D4ED8" stroke-width="2"></path></svg>
+<div class="chip" style="padding: 12px 18px; font-size: 15px; font-weight: 600">3 Fly</div>
+<svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true"><path d="M1 6h16M12 1l5 5-5 5" fill="none" stroke="#1D4ED8" stroke-width="2"></path></svg>
+<div class="chip" style="padding: 12px 18px; font-size: 15px; font-weight: 600; color: #111827; background: #FF6B00; border-color: #FF6B00">4 Breakpoint: learn</div>
+<svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true"><path d="M1 6h16M12 1l5 5-5 5" fill="none" stroke="#1D4ED8" stroke-width="2"></path></svg>
+<div class="chip" style="padding: 12px 18px; font-size: 15px; font-weight: 600">5 Goal check</div>
+<svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true"><path d="M1 6h16M12 1l5 5-5 5" fill="none" stroke="#1D4ED8" stroke-width="2"></path></svg>
+<div class="chip" style="padding: 12px 18px; font-size: 15px; font-weight: 600">6 Debrief</div>
+</div>
+<div style="font-size: 15px; line-height: 1.55; color: #6B7280">A breakpoint pauses the game at a key event: Max-Q, MECO, stage separation, apoapsis or SOI change. KEPLER explains the event. The player then continues the flight.</div>
+</div>
+<div class="clay" style="padding: 28px 32px; display: flex; flex-direction: column; gap: 14px">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.12em; color: #6B7280">WIN AND FAIL RULES</div>
+<div style="display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.45">
+<div><span style="color: #111827; font-weight: 700">★1</span> Goal met inside its tolerance. The level ends.</div>
+<div><span style="color: #111827; font-weight: 700">★★2</span> Δv margin at the end is 10% or more.</div>
+<div><span style="color: #111827; font-weight: 700">★★★3</span> No skipped breakpoints and a precision bonus.</div>
+<div style="color: #6B7280">Fail: Δv is zero, the vehicle crashes, or periapsis falls below 120 km. Retry from the last checkpoint.</div>
+</div>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<h2 style="margin: 0; font-family: Inter, sans-serif; font-size: 36px; font-weight: 600">Campaign: 8 acts, 29 levels</h2>
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #6B7280">Acts I–VII follow course chapters 1–10 · Act VIII is the endgame</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px">
+
+<div class="clay" style="padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #1D4ED8">ACT I · CH 1</span><span class="chip" style="padding: 4px 10px; font-size: 12px; color: #111827; background: #FF6B00; border-color: #FF6B00">Solid + Kerolox</span></div>
+<div style="font-family: Inter, sans-serif; font-size: 24px; font-weight: 600">Gravity Well</div>
+<div style="display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.4; color: #374151">
+<div><b>1.1 First Light</b> — hop to 100 km. Rocket equation.</div>
+<div><b>1.2 Thin Air</b> — fly a gravity turn. Keep losses below 1.8 km/s.</div>
+<div><b>1.3 East Is Free</b> — pick a pad latitude. Reach i = 51.6°.</div>
+<div><b>1.4 Insertion</b> — 200 km circular orbit, e &lt; 0.01.</div>
+</div>
+</div>
+
+<div class="clay" style="padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #1D4ED8">ACT II · CH 2–4</span><span class="chip" style="padding: 4px 10px; font-size: 12px; color: #111827; background: #FF6B00; border-color: #FF6B00">Hydrolox</span></div>
+<div style="font-family: Inter, sans-serif; font-size: 24px; font-weight: 600">The Shape of Falling</div>
+<div style="display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.4; color: #374151">
+<div><b>2.1 Vis-Viva</b> — raise apoapsis with one burn.</div>
+<div><b>2.2 Six Numbers</b> — match a target set of orbital elements.</div>
+<div><b>2.3 Ground Track</b> — pass over Kestrel Point at dawn.</div>
+<div><b>2.4 Where Will It Be?</b> — predict a debris pass with Kepler's equation.</div>
+</div>
+</div>
+
+<div class="clay" style="padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #1D4ED8">ACT III · CH 5</span><span class="chip" style="padding: 4px 10px; font-size: 12px; color: #6B7280">Relay sats</span></div>
+<div style="font-family: Inter, sans-serif; font-size: 24px; font-weight: 600">Changing Lanes</div>
+<div style="display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.4; color: #374151">
+<div><b>3.1 Up to GEO</b> — Hohmann transfer from 200 km.</div>
+<div><b>3.2 The Long Way</b> — bi-elliptic wins above r₂/r₁ ≈ 11.94.</div>
+<div><b>3.3 Tilt at the Node</b> — plane change at apoapsis.</div>
+<div><b>3.4 Slot</b> — phase into an empty GEO slot.</div>
+</div>
+</div>
+
+<div class="clay" style="padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #1D4ED8">ACT IV · CH 6–7</span><span class="chip" style="padding: 4px 10px; font-size: 12px; color: #6B7280">RCS thrusters</span></div>
+<div style="font-family: Inter, sans-serif; font-size: 24px; font-weight: 600">Meeting Up</div>
+<div style="display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.4; color: #374151">
+<div><b>4.1 Lost Bird</b> — find a satellite from three angle sightings.</div>
+<div><b>4.2 Two Points, One Arc</b> — solve Lambert's problem.</div>
+<div><b>4.3 Noisy Sky</b> — refine the orbit with a Kalman filter.</div>
+<div><b>4.4 Soft Dock</b> — CW guidance. Contact below 0.1 m/s.</div>
+</div>
+</div>
+
+<div class="clay" style="padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #1D4ED8">ACT V · CH 8</span><span class="chip" style="padding: 4px 10px; font-size: 12px; color: #111827; background: #FF6B00; border-color: #FF6B00">Nuclear + Ion</span></div>
+<div style="font-family: Inter, sans-serif; font-size: 24px; font-weight: 600">Leaving Home</div>
+<div style="display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.4; color: #374151">
+<div><b>5.1 Moonshot</b> — cross the Moon's SOI. Patched conics.</div>
+<div><b>5.2 Red Window</b> — read a porkchop plot. Launch to Mars.</div>
+<div><b>5.3 Slingshot</b> — Venus and Earth flybys to Jupiter.</div>
+<div><b>5.4 Europa Capture</b> — brake low at Jupiter. Use Oberth.</div>
+</div>
+</div>
+
+<div class="clay" style="padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #1D4ED8">ACT VI · CH 9</span><span class="chip" style="padding: 4px 10px; font-size: 12px; color: #6B7280">Drag model</span></div>
+<div style="font-family: Inter, sans-serif; font-size: 24px; font-weight: 600">Real Orbits</div>
+<div style="display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.4; color: #374151">
+<div><b>6.1 Follow the Sun</b> — use J₂ to precess 0.9856° per day.</div>
+<div><b>6.2 Molniya</b> — freeze the apsides at i = 63.4°.</div>
+<div><b>6.3 Decay</b> — reboost before drag pulls you down.</div>
+</div>
+</div>
+
+<div class="clay" style="padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #1D4ED8">ACT VII · CH 10</span><span class="chip" style="padding: 4px 10px; font-size: 12px; color: #6B7280">CR3BP view</span></div>
+<div style="font-family: Inter, sans-serif; font-size: 24px; font-weight: 600">Three Bodies</div>
+<div style="display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.4; color: #374151">
+<div><b>7.1 Balance Point</b> — park at Earth–Moon L1.</div>
+<div><b>7.2 Halo</b> — hold a halo orbit at Sun–Earth L2.</div>
+<div><b>7.3 Free Ride</b> — ballistic capture at the Moon.</div>
+</div>
+</div>
+
+<div class="clay" style="padding: 24px; display: flex; flex-direction: column; gap: 14px; outline: 2px solid rgba(255,107,0,.6); outline-offset: -2px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #111827">ACT VIII · ENDGAME</span><span class="chip" style="padding: 4px 10px; font-size: 12px; color: #111827; background: #FF6B00; border-color: #FF6B00">Fusion drive</span></div>
+<div style="font-family: Inter, sans-serif; font-size: 24px; font-weight: 600">Other Stars</div>
+<div style="display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.4; color: #374151">
+<div><b>8.1 Heavy World</b> — reach orbit from a 2.5 g super-Earth.</div>
+<div><b>8.2 Two Suns</b> — fly a stable circumbinary orbit.</div>
+<div><b>8.3 Open Galaxy</b> — sandbox. Random star systems.</div>
+</div>
+</div>
+
+</div>
+</section>
+
+<section class="clay" style="padding: 28px 32px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<div style="font-family: Inter, sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.12em; color: #6B7280">ENGINE UNLOCK PATH · VACUUM ISP</div>
+<div style="font-size: 13px; color: #6B7280">Higher Isp gives more Δv per kilogram of propellant. Lower thrust needs longer burns.</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px">
+<div class="chip" style="border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 600">Solid booster</span><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #6B7280">~270 s · Act I</span></div>
+<div class="chip" style="border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 600">Kerolox</span><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #6B7280">~340 s · Act I</span></div>
+<div class="chip" style="border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 600">Hydrolox</span><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #6B7280">~450 s · Act II</span></div>
+<div class="chip" style="border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 600">Nuclear thermal</span><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #6B7280">~900 s · Act V</span></div>
+<div class="chip" style="border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 600">Ion (Hall)</span><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px; color: #6B7280">~1,800 s · Act V</span></div>
+<div class="chip" style="border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; color: #111827; border-color: #FF6B00; box-shadow: inset 0 0 0 1px #FF6B00"><span style="font-size: 15px; font-weight: 600">Fusion (fiction)</span><span style="font-family: Inter, sans-serif; font-weight: 500; font-size: 13px">~20,000 s · Act VIII</span></div>
+</div>
+</section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1880}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

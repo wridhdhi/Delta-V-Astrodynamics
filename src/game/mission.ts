@@ -1,0 +1,363 @@
+/**
+ * Goal check, win / fail rules and stars. Pure functions of sim numbers.
+ *
+ * Win:  every goal tolerance holds with the engines shut down.
+ * Fail: the vehicle is lost (impact, breakup), the flight is aborted, Δv runs
+ *       out short of the goal, the ascent losses pass the level's limit, or
+ *       the payload is released on a wrong orbit (periapsis under 120 km is
+ *       always wrong for an orbit goal).
+ * Stars (each needs the one before):
+ *   ★    goal met.
+ *   ★★   Δv margin at the end ≥ 10% of the level's Need.
+ *   ★★★  no breakpoint skipped and the level's precision bonus (1.4: e < 0.002).
+ */
+import { DEG, R_EARTH } from '@/sim/constants'
+import type { OrbitElements } from '@/sim/orbit'
+import type { LevelGoal, Precision, PrecisionMetric } from './levels'
+
+/** Periapsis below this after the final burn fails an orbit flight (spec). */
+export const ORBIT_MIN_PE = 120_000
+/** ★★ margin. */
+export const STAR2_MARGIN = 0.1
+/** Inclination tolerance when the level does not give one, deg. */
+export const DEFAULT_INCLINATION_TOLERANCE = 0.5
+
+/**
+ * Each goal criterion on its own (undefined: not part of this goal).
+ * Orbit: ap, pe, e, inc (only with a required inclination), losses (only with a limit).
+ * Altitude: alt (above the line now), ap (the coast will get there).
+ */
+export interface GoalCheck {
+  ap?: boolean
+  pe?: boolean
+  e?: boolean
+  inc?: boolean
+  losses?: boolean
+  /** Engine burns within the level's limit. */
+  burns?: boolean
+  alt?: boolean
+  /** Argument of periapsis and node within tolerance (orbit goals that set them). */
+  argp?: boolean
+  raan?: boolean
+  /** Ground track: the closest pass in the window is within the miss distance. */
+  pass?: boolean
+  /** Prediction: the crossing came within the tolerance of the locked time. */
+  predict?: boolean
+  /** Slot: over the slot's longitude, and holding still there (drift within the limit). */
+  lon?: boolean
+  drift?: boolean
+  /** Entry: peak g and heat load inside their limits, splashed down soft enough, inside the target circle. */
+  g?: boolean
+  heat?: boolean
+  splash?: boolean
+  target?: boolean
+  /** Landing: standing on its legs (they took the touchdown), and on the pad. */
+  landed?: boolean
+  pad?: boolean
+  met: boolean
+}
+
+export interface GoalContext {
+  /** Altitude now, m. */
+  altitude: number
+  /** Ascent losses so far (gravity + drag + steering), m/s. */
+  losses: number
+  /** Engine burns started so far. */
+  burns: number
+  /** Ground track: closest pass so far in the window, m (null before the window), and whether that pass is over. */
+  passMiss?: number | null
+  passDone?: boolean
+  /** Prediction: crossing time minus the locked prediction, s (null until the crossing). */
+  predictError?: number | null
+  /** Slot: |longitude − slot|, deg, and the ground drift, deg/day. */
+  lonErrorDeg?: number
+  driftDegPerDay?: number
+  /** Entry: peak g (before the canopies), heat load (J/m²), splash speed (m/s, null until down), splash point to target (m, null until down). */
+  entry?: { peakG: number; heatLoad: number; splashSpeed: number | null; miss: number | null }
+  /** Landing: standing on its legs, and the touchdown point to the pad's centre, m (null until down). */
+  landing?: { landed: boolean; miss: number | null }
+}
+
+/** |a − b| for angles, deg, in [0, 180]. */
+export function angleDiffDeg(a: number, b: number): number {
+  const d = Math.abs((((a - b) % 360) + 360) % 360)
+  return d > 180 ? 360 - d : d
+}
+
+export function checkGoal(el: OrbitElements, goal: LevelGoal, ctx: GoalContext): GoalCheck {
+  if (goal.type === 'groundtrack') {
+    const pass = ctx.passMiss !== undefined && ctx.passMiss !== null && ctx.passMiss <= goal.missKm * 1000
+    return { pass, met: pass && ctx.passDone === true }
+  }
+  if (goal.type === 'predict') {
+    const predict = ctx.predictError !== undefined && ctx.predictError !== null && Math.abs(ctx.predictError) <= goal.toleranceS
+    return { predict, met: predict }
+  }
+  if (goal.type === 'slot') {
+    const lon = ctx.lonErrorDeg !== undefined && ctx.lonErrorDeg <= goal.lonTolDeg
+    const drift = ctx.driftDegPerDay !== undefined && Math.abs(ctx.driftDegPerDay) <= goal.driftMaxDegDay
+    const e = el.e < goal.eMax
+    const inc = el.inc / DEG <= goal.incMaxDeg
+    const out: GoalCheck = { lon, drift, e, inc, met: false }
+    if (goal.maxBurns !== undefined) out.burns = ctx.burns <= goal.maxBurns
+    out.met = lon && drift && e && inc && out.burns !== false
+    return out
+  }
+  if (goal.type === 'entry') {
+    const x = ctx.entry
+    const g = x !== undefined && x.peakG <= goal.gMax
+    const heat = x !== undefined && x.heatLoad <= goal.heatLoadMaxMJ * 1e6
+    const splash = x !== undefined && x.splashSpeed !== null && x.splashSpeed <= goal.splashMaxMs
+    const out: GoalCheck = { g, heat, splash, met: false }
+    if (goal.target) out.target = x !== undefined && x.miss !== null && x.miss <= goal.target.radiusKm * 1000
+    out.met = g && heat && splash && out.target !== false
+    return out
+  }
+  if (goal.type === 'landing') {
+    const x = ctx.landing
+    const landed = x !== undefined && x.landed
+    const pad = landed && x.miss !== null && x.miss <= goal.padRadiusM
+    return { landed, pad, met: pad }
+  }
+  if (goal.type === 'altitude') {
+    const target = goal.altitudeKm * 1000
+    const alt = ctx.altitude >= target
+    const ap = el.apAlt >= target
+    return { alt, ap, met: alt }
+  }
+  const tol = goal.altitudeToleranceKm * 1000
+  const apT = (goal.apoapsisKm ?? goal.altitudeKm) * 1000
+  const peT = (goal.periapsisKm ?? goal.altitudeKm) * 1000
+  const elliptic = el.e < 1 && Number.isFinite(el.ra)
+  const ap = elliptic && Math.abs(el.apAlt - apT) <= tol
+  const pe = elliptic && el.rp > R_EARTH && Math.abs(el.peAlt - peT) <= tol
+  const out: GoalCheck = { ap, pe, met: false }
+  if (goal.eccentricityMax !== undefined) out.e = el.e < goal.eccentricityMax
+  if (goal.maxBurns !== undefined) out.burns = ctx.burns <= goal.maxBurns
+  if (goal.inclinationDeg !== undefined) {
+    const incTol = goal.inclinationToleranceDeg ?? DEFAULT_INCLINATION_TOLERANCE
+    out.inc = Math.abs(el.inc / DEG - goal.inclinationDeg) <= incTol
+  }
+  if (goal.lossMaxKmS !== undefined) out.losses = ctx.losses <= goal.lossMaxKmS * 1000
+  // ω and Ω only mean something on an orbit with a shape and a tilt.
+  if (goal.argPeriapsisDeg !== undefined) out.argp = elliptic && el.e > 0.005 && angleDiffDeg(el.argp / DEG, goal.argPeriapsisDeg) <= (goal.argPeriapsisToleranceDeg ?? 5)
+  if (goal.raanDeg !== undefined) out.raan = angleDiffDeg(el.raan / DEG, goal.raanDeg) <= (goal.raanToleranceDeg ?? 1)
+  out.met = ap && pe && out.e !== false && out.inc !== false && out.losses !== false && out.burns !== false && out.argp !== false && out.raan !== false
+  return out
+}
+
+/**
+ * Cheapest plane change (at apoapsis, where the orbit is slowest) that brings
+ * the inclination inside the tolerance: 2·v·sin(Δi/2), m/s. 0 when already inside.
+ */
+export function planeChangeDv(el: OrbitElements, goalInclinationDeg: number, toleranceDeg: number): number {
+  const di = Math.max(0, Math.abs(el.inc / DEG - goalInclinationDeg) - toleranceDeg) * DEG
+  if (di === 0) return 0
+  const vAp = Number.isFinite(el.ra) && el.ra > 0 ? Math.abs(el.h) / el.ra : Infinity
+  return 2 * vAp * Math.sin(di / 2)
+}
+
+export type FailReason =
+  | 'impact'
+  | 'breakup'
+  | 'abort'
+  | 'fuel'
+  | 'low-pe'
+  | 'wrong-orbit'
+  | 'losses'
+  | 'inclination'
+  | 'burns'
+  | 'kick-dv'
+  | 'missed-pass'
+  | 'prediction'
+  | 'slot-time'
+  | 'g-load'
+  | 'burn-through'
+  | 'skip-out'
+  | 'no-entry'
+  | 'hard-landing'
+  | 'missed-target'
+  | 'crash-landing'
+  | 'stopped-high'
+  | 'off-pad'
+
+export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
+  impact: { title: 'Vehicle lost on impact', text: 'The vehicle hit the ground.' },
+  breakup: {
+    title: 'Structural breakup',
+    text: 'The angle of attack grew while dynamic pressure was high. The bending load q·α passed the structural limit.',
+  },
+  abort: { title: 'Flight aborted', text: 'The engines were shut down and guidance released.' },
+  fuel: { title: 'Out of Δv', text: 'All propellant is spent and the goal was not reached.' },
+  'low-pe': { title: 'Periapsis too low', text: 'After the final burn the periapsis is below 120 km. The orbit decays in the air.' },
+  'wrong-orbit': { title: 'Wrong orbit', text: 'The payload was released outside the goal tolerances. It cannot change its orbit.' },
+  inclination: {
+    title: 'Inclination out of reach',
+    text: 'The orbit plane is too far from the goal: a plane change costs 2·v·sin(Δi/2), more Δv than is left. A direct ascent from latitude φ reaches only i ≥ φ.',
+  },
+  burns: {
+    title: 'No burns left',
+    text: 'Every burn this level allows is spent and the orbit is off the goal. Speed at one point fixes the whole orbit (vis-viva): cut off the moment the far side reaches its target.',
+  },
+  'kick-dv': {
+    title: 'Kick motor mis-sized',
+    text: 'The kick motor burned all its propellant and the orbit missed the goal. A solid cannot throttle or shut down, so its load is its Δv: m₀/m_f = e^(Δv/vₑ). Load only what the burn needs.',
+  },
+  'missed-pass': {
+    title: 'Missed the pass',
+    text: 'The window closed with the ground track too far from the site. Each orbit the track moves west by the Earth’s turn in one period; a longer period arrives later and lands further west.',
+  },
+  prediction: {
+    title: 'Prediction off',
+    text: 'The debris crossed the altitude outside the tolerance of your time. Find ν at that radius, then E and M; the time is the change in M divided by n.',
+  },
+  'slot-time': {
+    title: 'Not on station in time',
+    text: 'The time limit ran out before the satellite stood still over its slot. Drift rate = 360° · (T₀ − T) / T₀ per revolution: a shorter period drifts east, a longer one west. Burn into the drift orbit, wait whole revolutions, then burn the same amount back.',
+  },
+  'g-load': {
+    title: 'Entry too steep',
+    text: 'The deceleration passed the crew limit. A steep entry dives into thick air at full speed and sheds it in seconds. A smaller retro burn gives a shallower flight-path angle at 120 km; lift held up stretches the entry out.',
+  },
+  'burn-through': {
+    title: 'Heat shield burned through',
+    text: 'The heat load passed the shield’s budget. A shallow entry heats more gently (q̇ = k√(ρ/rₙ)v³) but for much longer, and the total is what chars through the ablator. Burn a little more to steepen the entry.',
+  },
+  'skip-out': {
+    title: 'Skipped out',
+    text: 'The capsule dipped into the air and climbed back out of it. Too shallow, with too much lift up: it bounces off the top of the atmosphere like a stone on water.',
+  },
+  'no-entry': {
+    title: 'Never came down',
+    text: 'The retro burn left perigee above 100 km. The orbit only grazes the thin upper air. Lower perigee into the atmosphere: more Δv against the velocity.',
+  },
+  'hard-landing': {
+    title: 'Hit the water too fast',
+    text: 'The capsule came down faster than the splashdown limit. Each canopy must open inside its window: the drogues below Mach 1.5 and 8 kPa, the mains below Mach 0.5 and 1.8 kPa, early enough to fill. Terminal speed is √(2mg / ρC_dA).',
+  },
+  'missed-target': {
+    title: 'Outside the recovery zone',
+    text: 'The splash point fell outside the target circle. The retro burn time sets the downrange point; lift steers the rest. Lift up flies further, lift down shorter, and banking to one side moves the splash across the track.',
+  },
+  'crash-landing': {
+    title: 'Came down too hard',
+    text: 'The booster reached the ground faster than its legs can take (6 m/s down, 2 m/s across, 10° of tilt). Lit too low, even full thrust cannot stop it in the height left: stopping from speed v at a net deceleration a − g takes a height of v² / 2(a − g).',
+  },
+  'stopped-high': {
+    title: 'Stopped in mid-air',
+    text: 'The landing burn brought the booster to a stop above the ground and it fell the rest of the way. Three engines at their 40% floor still push the near-empty booster harder than gravity pulls: it cannot hover. Light later, so the burn ends at the ground.',
+  },
+  'off-pad': {
+    title: 'Down off the pad',
+    text: 'The booster stood up on its legs, but outside the pad. The boostback aims where it will come down, the grid fins walk that point onto the pad on the way down, and the landing burn tilts to take out the last of the miss: lit too low, it has no time to.',
+  },
+  losses: {
+    title: 'Losses over the limit',
+    text: 'Gravity, drag and steering losses passed the level limit. Climb out of the thick air sooner, and turn with the velocity, not across it.',
+  },
+}
+
+/** The final numbers a precision bonus can read. */
+export interface PrecisionInput {
+  e: number
+  apAlt: number
+  /** Total ascent losses, m/s. */
+  losses: number
+  inclinationDeg: number
+  /** Goal inclination, deg (null: none required). */
+  goalInclinationDeg: number | null
+  /** Goal apoapsis altitude, m. */
+  goalApoapsis: number
+  /** Argument of periapsis off the goal, deg (null: no ω goal). */
+  argpErrorDeg?: number | null
+  /** Closest pass, m (null: none yet). */
+  passMiss?: number | null
+  /** Prediction error, s (null: none). */
+  predictError?: number | null
+  /** Δv spent over the ideal transfer for the route flown, % (null: not a transfer level). */
+  dvOverIdealPct?: number | null
+  /** Slot: |longitude − slot| at the end, deg (null: not a slot level). */
+  lonErrorDeg?: number | null
+  /** Entry read-outs (null: not an entry level; splash numbers null until down). */
+  entry?: { peakG: number; heatLoadPct: number; canopyG: number; splashMs: number | null; missKm: number | null } | null
+  /** Landing read-outs (null: not a landing level; each null until down). */
+  landing?: { missM: number | null; landingFuelKg: number | null; touchdownMs: number | null } | null
+}
+
+export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
+  switch (metric) {
+    case 'e':
+      return x.e
+    case 'apAltKm':
+      return x.apAlt / 1000
+    case 'lossesKmS':
+      return x.losses / 1000
+    case 'incErrorDeg':
+      return x.goalInclinationDeg === null ? 0 : Math.abs(x.inclinationDeg - x.goalInclinationDeg)
+    case 'apErrorKm':
+      return Math.abs(x.apAlt - x.goalApoapsis) / 1000
+    case 'argpErrorDeg':
+      return x.argpErrorDeg ?? Infinity
+    case 'passMissKm':
+      return x.passMiss === null || x.passMiss === undefined ? Infinity : x.passMiss / 1000
+    case 'predictErrorS':
+      return x.predictError === null || x.predictError === undefined ? Infinity : Math.abs(x.predictError)
+    case 'dvOverIdealPct':
+      return x.dvOverIdealPct === null || x.dvOverIdealPct === undefined ? Infinity : x.dvOverIdealPct
+    case 'lonErrorDeg':
+      return x.lonErrorDeg === null || x.lonErrorDeg === undefined ? Infinity : x.lonErrorDeg
+    case 'peakG':
+      return x.entry ? x.entry.peakG : Infinity
+    case 'heatLoadPct':
+      return x.entry ? x.entry.heatLoadPct : Infinity
+    case 'canopyG':
+      return x.entry ? x.entry.canopyG : Infinity
+    case 'splashMs':
+      return x.entry?.splashMs ?? Infinity
+    case 'missKm':
+      return x.entry?.missKm ?? Infinity
+    case 'missM':
+      return x.landing?.missM ?? Infinity
+    case 'landingFuelKg':
+      return x.landing?.landingFuelKg ?? Infinity
+    case 'touchdownMs':
+      return x.landing?.touchdownMs ?? Infinity
+  }
+}
+
+export interface PrecisionResult {
+  label: string
+  metric: PrecisionMetric
+  value: number
+  max: number
+  met: boolean
+}
+
+export function checkPrecision(p: Precision, x: PrecisionInput): PrecisionResult {
+  const value = precisionValue(p.metric, x)
+  return { label: p.label, metric: p.metric, value, max: p.max, met: Number.isFinite(value) && value < p.max }
+}
+
+export interface StarInput {
+  goalMet: boolean
+  /** (Δv left − Δv to goal) / Need at the end. */
+  margin: number
+  skipped: number
+  precisionMet: boolean
+  /** Replaces the Δv-margin test for ★★ (a prediction level flies no burn: ★★ is a closer prediction). */
+  secondMet?: boolean
+}
+
+export interface StarResult {
+  stars: 0 | 1 | 2 | 3
+  /** Each criterion on its own, for the debrief checklist. */
+  criteria: { goal: boolean; margin: boolean; precision: boolean }
+}
+
+export function starsFor(x: StarInput): StarResult {
+  const goal = x.goalMet
+  const margin = x.secondMet ?? x.margin >= STAR2_MARGIN
+  const precision = x.skipped === 0 && x.precisionMet
+  const stars = !goal ? 0 : !margin ? 1 : !precision ? 2 : 3
+  return { stars, criteria: { goal, margin, precision } }
+}

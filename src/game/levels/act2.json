@@ -1,0 +1,75 @@
+{
+  "act": "II",
+  "title": "The Shape of Falling",
+  "chapter": "2–4",
+  "levels": [
+    {
+      "id": "2.1",
+      "name": "Vis-Viva",
+      "brief": "Raise apoapsis to 2,000 km with one burn.",
+      "text": "Relay-1 waits in a 200 km parking orbit on its upper stage. One prograde burn sets the far side of the orbit: speed here fixes the size of the orbit, v² = μ (2/r − 1/a). Burn once, cut at Ap = 2,000 km, and keep periapsis where it is. Hydrolox (450 s) unlocks for this act.",
+      "goal": { "type": "orbit", "altitudeKm": 2000, "apoapsisKm": 2000, "periapsisKm": 200, "altitudeToleranceKm": 20, "maxBurns": 1 },
+      "start": { "type": "orbit", "altitudeKm": 200, "inclinationDeg": 51.6 },
+      "lossAllowanceKmS": 0.02,
+      "autopilot": { "profile": "orbit-burn", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["ignition", "seco"],
+      "precision": { "metric": "apErrorKm", "max": 5, "label": "Ap within 5 km of 2,000 km" }
+    },
+    {
+      "id": "2.2",
+      "name": "Six Numbers",
+      "brief": "Match a target set of orbital elements.",
+      "text": "Six numbers fix an orbit: a and e its size and shape, i and Ω its plane, ω where its low point sits, ν where you are on it. From a 200 km circle at i = 51.6°, Ω = 0°, reshape the orbit to Pe 400 km × Ap 1,200 km with ω = 90°: periapsis over the most northern point of the track. Two burns: the first, where you want periapsis, raises the far side; the second, at apoapsis, raises periapsis.",
+      "goal": {
+        "type": "orbit",
+        "altitudeKm": 1200,
+        "apoapsisKm": 1200,
+        "periapsisKm": 400,
+        "altitudeToleranceKm": 20,
+        "inclinationDeg": 51.6,
+        "inclinationToleranceDeg": 0.5,
+        "argPeriapsisDeg": 90,
+        "argPeriapsisToleranceDeg": 5,
+        "raanDeg": 0,
+        "raanToleranceDeg": 1,
+        "maxBurns": 2
+      },
+      "start": { "type": "orbit", "altitudeKm": 200, "inclinationDeg": 51.6 },
+      "lossAllowanceKmS": 0.03,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["ignition", "seco"],
+      "precision": { "metric": "argpErrorDeg", "max": 1, "label": "ω within 1° of 90°" }
+    },
+    {
+      "id": "2.3",
+      "name": "Ground Track",
+      "brief": "Pass over Kestrel Point at dawn.",
+      "text": "The orbit stays fixed in space while the Earth turns under it, so each orbit's track lands about 23° further west. Kestrel Point wants the satellite overhead at dawn, and the pass in that window misses to the east. A longer period arrives later, when the Earth has turned further, so the track lands further west: burn along the track early, and the shift builds up over five orbits.",
+      "goal": { "type": "groundtrack", "site": "kestrel", "windowStartMin": 453, "windowEndMin": 477, "missKm": 50, "sunRaDeg": 206.6 },
+      "start": { "type": "orbit", "altitudeKm": 300, "inclinationDeg": 51.6, "raanDeg": 92 },
+      "lossAllowanceKmS": 0.015,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["ignition", "seco"],
+      "precision": { "metric": "passMissKm", "max": 10, "label": "the pass within 10 km" }
+    },
+    {
+      "id": "2.4",
+      "name": "Where Will It Be?",
+      "brief": "Predict a debris pass with Kepler's equation.",
+      "text": "Fragment K-7 is on an eccentric orbit that crosses our 400 km altitude. When does it next pass through 400 km? Solve r = p / (1 + e cos ν) for ν, then E from tan(E/2) = √((1 − e)/(1 + e)) tan(ν/2), M = E − e sin E, and t = (M − M₀) / n. Lock your answer; the clock starts when you do.",
+      "goal": {
+        "type": "predict",
+        "crossAltitudeKm": 400,
+        "toleranceS": 60,
+        "goodS": 15,
+        "preciseS": 3,
+        "debris": { "name": "Fragment K-7", "periapsisKm": 250, "apoapsisKm": 1450, "inclinationDeg": 63, "raanDeg": 30, "argPeriapsisDeg": 150, "trueAnomalyDeg": 215 }
+      },
+      "start": { "type": "orbit", "altitudeKm": 400, "inclinationDeg": 51.6 },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": [],
+      "precision": { "metric": "predictErrorS", "max": 3, "label": "within 3 s without the worked steps" }
+    }
+  ]
+}

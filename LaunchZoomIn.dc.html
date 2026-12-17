@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Delta-V — Launch view, ascent zoom</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1D4ED8}a:hover{color:#111827}
+.card{background:rgba(255,255,255,.85);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-radius:16px;border:1px solid rgba(255,255,255,.6);box-shadow:0 8px 30px rgba(0,0,0,.04)}
+.lbl{font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#6B7280}
+.btn{font-family:Inter,sans-serif;font-size:13px;font-weight:500;height:36px;padding:0 12px;border-radius:8px;border:1px solid #E5E7EB;background:#FFFFFF;color:#111827;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;box-sizing:border-box;text-decoration:none}
+.kbd{font-family:Inter,sans-serif;font-size:11px;font-weight:500;line-height:1.3;padding:1px 6px;border-radius:5px;border:1px solid #E5E7EB;background:#F9FAFB;color:#6B7280}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:500;color:#111827;background:#F3F4F6;white-space:nowrap}
+.dot{width:6px;height:6px;border-radius:50%}
+.row{border:1px solid #E5E7EB;background:#FFFFFF;border-radius:12px}
+.stripes-on{background-image:repeating-linear-gradient(135deg,rgba(255,107,0,.10) 0 6px,transparent 6px 12px)}
+@keyframes flick{0%{transform:scaleY(.86)}100%{transform:scaleY(1.08)}}
+@keyframes puff{0%{transform:scale(.7);opacity:0}20%{opacity:1}100%{transform:scale(1.25) translate(-10px,6px);opacity:0}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.flame{animation:flick .1s infinite alternate;transform-box:fill-box;transform-origin:50% 0}
+.puff{animation:puff 3s infinite ease-out;transform-box:fill-box;transform-origin:50% 50%}
+.pulse{animation:pulse 1.2s infinite}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; font-family: Inter, sans-serif; color: #111827; font-variant-numeric: tabular-nums; background: #ECEEF1">
+
+<svg style="position: absolute; inset: 0" width="1440" height="900" viewBox="0 0 1440 900" aria-hidden="true">
+<defs>
+<radialGradient id="planet" cx="50%" cy="0%" r="60%"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="0.6" stop-color="#F1F2F4"></stop><stop offset="1" stop-color="#D7DAE0"></stop></radialGradient>
+<radialGradient id="puffG" cx="40%" cy="35%" r="65%"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="1" stop-color="#D5D8DE"></stop></radialGradient>
+<linearGradient id="flameG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF4E0"></stop><stop offset="0.35" stop-color="#FF9A3D"></stop><stop offset="1" stop-color="#FF6B00" stop-opacity="0"></stop></linearGradient>
+<linearGradient id="shell" x1="0" x2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"></stop><stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.3"></stop><stop offset="1" stop-color="#E5E7EB" stop-opacity="0.65"></stop></linearGradient>
+</defs>
+<circle cx="720" cy="2020" r="1545" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="80"></circle>
+<circle cx="720" cy="2020" r="1735" fill="none" stroke="#1D4ED8" stroke-width="1" stroke-dasharray="6 6"></circle>
+<circle cx="720" cy="2020" r="1500" fill="url(#planet)"></circle>
+<circle cx="720" cy="2020" r="1500" fill="none" stroke="#111827" stroke-opacity="0.08"></circle>
+<g fill="none" stroke="#111827" stroke-opacity="0.06"><circle cx="720" cy="2020" r="1470"></circle><circle cx="720" cy="2020" r="1430"></circle><ellipse cx="720" cy="2020" rx="420" ry="1500"></ellipse><ellipse cx="720" cy="2020" rx="900" ry="1500"></ellipse></g>
+<path d="M794 418 Q 900 388 980 404 T 1100 474" fill="none" stroke="#111827" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="4 5"></path>
+<path d="M600 524 C 620 512, 660 503, 697 500" fill="none" stroke="#FF6B00" stroke-opacity="0.7" stroke-width="1.5"></path>
+<g>
+<circle class="puff" cx="590" cy="514" r="16" fill="url(#puffG)"></circle>
+<circle class="puff" cx="612" cy="510" r="12" fill="url(#puffG)" style="animation-delay: .7s"></circle>
+<circle class="puff" cx="575" cy="520" r="11" fill="url(#puffG)" style="animation-delay: 1.4s"></circle>
+<circle class="puff" cx="640" cy="507" r="8" fill="url(#puffG)" style="animation-delay: .3s"></circle>
+<circle class="puff" cx="666" cy="503" r="6" fill="url(#puffG)" style="animation-delay: 1s"></circle>
+<circle class="puff" cx="684" cy="501" r="4.5" fill="url(#puffG)" style="animation-delay: 1.8s"></circle>
+</g>
+<rect x="598" y="500" width="3" height="24" fill="#9CA3AF"></rect>
+<rect x="594" y="522" width="16" height="3" fill="#9CA3AF"></rect>
+<g transform="translate(722 512) rotate(120)"><rect x="-2" y="-9" width="4" height="18" rx="1.5" fill="#FFFFFF" stroke="#6B7280" stroke-width="0.75"></rect><rect x="-1" y="-7" width="2" height="12" fill="#10B981" fill-opacity="0.5"></rect></g>
+<g transform="translate(742 500) rotate(-30)"><rect x="-2" y="-9" width="4" height="18" rx="1.5" fill="#FFFFFF" stroke="#6B7280" stroke-width="0.75"></rect><rect x="-1" y="-7" width="2" height="12" fill="#10B981" fill-opacity="0.5"></rect></g>
+<g transform="translate(760 447) rotate(50) scale(0.75)">
+<path class="flame" d="M-7 64 Q 0 112 7 64 Z" fill="url(#flameG)"></path>
+<path d="M0 -60 C 7 -50 10 -42 10 -32 L -10 -32 C -10 -42 -7 -50 0 -60 Z" fill="url(#shell)" stroke="#111827" stroke-opacity="0.55" stroke-width="1"></path>
+<rect x="-5" y="-45" width="10" height="11" rx="1.5" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="0.6"></rect>
+<rect x="-8" y="-44" width="2.2" height="9" fill="#1D4ED8"></rect><rect x="5.8" y="-44" width="2.2" height="9" fill="#1D4ED8"></rect>
+<rect x="-10" y="-32" width="20" height="36" rx="2" fill="url(#shell)" stroke="#111827" stroke-opacity="0.55" stroke-width="1"></rect>
+<rect x="-7" y="-29" width="14" height="30" rx="4" fill="#1D4ED8" fill-opacity="0.88"></rect>
+<rect x="-10" y="6" width="20" height="52" rx="2" fill="url(#shell)" stroke="#111827" stroke-opacity="0.55" stroke-width="1"></rect>
+<rect x="-7" y="9" width="14" height="46" rx="4" fill="none" stroke="#FF6B00" stroke-opacity="0.35" stroke-width="0.75"></rect>
+<rect x="-7" y="37.5" width="14" height="17.5" rx="4" fill="#FF6B00" fill-opacity="0.9"></rect>
+<path d="M-6 58 L6 58 L9 66 L-9 66 Z" fill="#F3F4F6" stroke="#9CA3AF" stroke-width="0.75"></path>
+</g>
+<circle cx="760" cy="447" r="58" fill="none" stroke="#FF6B00" stroke-opacity="0.5" stroke-width="1"></circle>
+</svg>
+
+<div style="position: absolute; left: 858px; top: 262px; font-size: 12px; font-weight: 500; color: #1D4ED8">Target orbit · 200 km</div>
+<div style="position: absolute; left: 900px; top: 372px; font-size: 12px; font-weight: 500">Predicted Ap · 118 km</div>
+<div style="position: absolute; left: 548px; top: 536px; font-size: 12px; color: #6B7280">Kestrel Point pad</div>
+<div style="position: absolute; left: 812px; top: 470px; display: flex; align-items: center; gap: 6px"><span class="pill" style="background: #FFFFFF; border: 1px solid #E5E7EB">Kestrel-1 · 62.4 km</span></div>
+
+<div class="card" style="position: absolute; left: 372px; top: 100px; width: 340px; box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span class="pill" style="background: #FF6B00"><span class="dot" style="background: #111827"></span>Breakpoint 3 / 8</span><span style="font-size: 12px; color: #6B7280">KEPLER</span></div>
+<div style="font-size: 14px; font-weight: 600">Booster separation</div>
+<div style="font-size: 13px; line-height: 1.45; color: #6B7280">The boosters are empty. Dropping them removes dead mass. Stage 1 now has a higher mass ratio.</div>
+<div class="row" style="padding: 8px 10px; font-size: 12px; background: #F9FAFB">Δv = Isp · g₀ · ln(m₀ / m_f) = 311 · 9.807 · ln(118 / 76.6) = 1.32 km/s</div>
+<div style="display: flex; gap: 8px"><button class="btn" style="background: #111827; color: #FFFFFF; border-color: #111827">Continue <span class="kbd" style="background: #374151; border-color: #374151; color: #E5E7EB">Enter</span></button><button class="btn">Explain more <span class="kbd">H</span></button></div>
+</div>
+
+<div class="card" style="position: absolute; left: 24px; top: 24px; width: 1392px; height: 56px; box-sizing: border-box; padding: 0 12px 0 16px; display: flex; align-items: center; justify-content: space-between">
+<div style="display: flex; align-items: center; gap: 10px">
+<div style="width: 28px; height: 28px; border-radius: 7px; background: #111827; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700">Δ</div>
+<span style="font-size: 15px; font-weight: 600">Delta-V</span>
+<span style="font-size: 14px; color: #6B7280">/ Kestrel-1</span>
+</div>
+<nav style="display: flex; padding: 3px; border-radius: 10px; background: #F3F4F6">
+<a href="Design.dc.html" class="btn" style="height: 32px; width: 120px; border: 0; background: transparent; color: #6B7280">Design <span class="kbd">1</span></a>
+<a href="LaunchZoomIn.dc.html" class="btn" style="height: 32px; width: 120px; border: 0; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.08)">Launch <span class="kbd">2</span></a>
+</nav>
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="font-size: 18px; font-weight: 600; margin-right: 6px">T+ 00:02:14</span>
+<span class="pill" style="background: #FF6B00"><span class="dot pulse" style="background: #111827"></span>Burning</span>
+<button class="btn" aria-label="Pause" style="width: 36px; padding: 0"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1" width="3" height="10" rx="1" fill="#111827"></rect><rect x="7" y="1" width="3" height="10" rx="1" fill="#111827"></rect></svg></button>
+<button class="btn" aria-label="Keyboard shortcuts" style="width: 36px; padding: 0">?</button>
+</div>
+</div>
+
+<div class="card" style="position: absolute; left: 24px; top: 100px; width: 320px; height: 200px; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 15px; font-weight: 600">Mission · Insertion</span><span class="pill"><span class="dot" style="background: #1D4ED8"></span>In progress</span></div>
+<div style="font-size: 12px; color: #6B7280">Reach a 200 km circular orbit. e &lt; 0.01. i = 51.6°.</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; font-size: 12px"><span>Apoapsis</span><span>118 / 200 km</span></div>
+<div style="position: relative; height: 1px; background: #E5E7EB"><div style="position: absolute; left: 0; top: -1px; width: 59%; height: 3px; background: #111827"></div></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; font-size: 12px"><span>Periapsis</span><span style="color: #6B7280">sub-orbital / 200 km</span></div>
+<div style="position: relative; height: 1px; background: #E5E7EB"></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; font-size: 12px"><span>Inclination</span><span>51.6° / 51.6°</span></div>
+<div style="position: relative; height: 1px; background: #E5E7EB"><div style="position: absolute; left: 0; top: -1px; width: 100%; height: 3px; background: #10B981"></div></div>
+</div>
+</div>
+
+<div class="card" style="position: absolute; left: 24px; top: 316px; width: 320px; height: 296px; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 15px; font-weight: 600">Vehicle</span><span style="font-size: 12px; color: #6B7280">Mass 118 t · TWR 1.42</span></div>
+<div style="display: grid; grid-template-columns: 1fr 70px 88px; gap: 9px 10px; align-items: center; font-size: 13px">
+<span>Payload</span><span style="color: #6B7280; font-size: 12px">—</span><span class="pill" style="justify-self: end">Stowed</span>
+<span>Stage 2</span><div style="position: relative; height: 1px; background: #E5E7EB"><div style="position: absolute; left: 0; top: -1px; width: 100%; height: 3px; background: #1D4ED8"></div></div><span class="pill" style="justify-self: end"><span class="dot" style="background: #10B981"></span>Ready</span>
+<span>Stage 1</span><div style="position: relative; height: 1px; background: #E5E7EB"><div style="position: absolute; left: 0; top: -1px; width: 38%; height: 3px; background: #FF6B00"></div></div><span class="pill" style="justify-self: end; background: #FF6B00">Burning</span>
+<span style="color: #6B7280">Boosters</span><span style="color: #6B7280; font-size: 12px">—</span><span class="pill" style="justify-self: end; color: #6B7280">Separated</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px solid #E5E7EB">
+<div style="display: flex; flex-direction: column; gap: 2px"><span class="lbl">Δv left</span><span style="font-size: 20px; font-weight: 600">5.44 <span style="font-size: 12px; font-weight: 500; color: #6B7280">km/s</span></span></div>
+<div style="display: flex; flex-direction: column; gap: 2px"><span class="lbl">Δv to goal</span><span style="font-size: 20px; font-weight: 600">5.11 <span style="font-size: 12px; font-weight: 500; color: #6B7280">km/s</span></span></div>
+</div>
+<div style="font-size: 12px; color: #6B7280">Margin 6% · ★★ needs 10%</div>
+</div>
+
+<div class="card" style="position: absolute; left: 1096px; top: 100px; width: 320px; height: 400px; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 15px; font-weight: 600">Telemetry</span><span style="font-size: 12px; color: #6B7280">ECI · last 60 s</span></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px">
+<div style="display: flex; flex-direction: column; gap: 3px"><span class="lbl">Altitude</span><span style="font-size: 18px; font-weight: 600">62.4 km</span><svg width="130" height="18" viewBox="0 0 130 18" aria-hidden="true"><polyline points="0,17 20,15 40,13 60,10 80,8 100,5 130,2" fill="none" stroke="#111827" stroke-width="1"></polyline></svg></div>
+<div style="display: flex; flex-direction: column; gap: 3px"><span class="lbl">Velocity</span><span style="font-size: 18px; font-weight: 600">2.71 km/s</span><svg width="130" height="18" viewBox="0 0 130 18" aria-hidden="true"><polyline points="0,17 20,16 40,14 60,12 80,10 100,7 130,3" fill="none" stroke="#111827" stroke-width="1"></polyline></svg></div>
+<div style="display: flex; flex-direction: column; gap: 3px"><span class="lbl">Apoapsis</span><span style="font-size: 18px; font-weight: 600">118 km</span><svg width="130" height="18" viewBox="0 0 130 18" aria-hidden="true"><line x1="0" y1="2" x2="130" y2="2" stroke="#1D4ED8" stroke-width="1" stroke-dasharray="2 3"></line><polyline points="0,17 30,15 60,12 90,9 130,7" fill="none" stroke="#111827" stroke-width="1"></polyline></svg></div>
+<div style="display: flex; flex-direction: column; gap: 3px"><span class="lbl">Periapsis</span><span style="font-size: 18px; font-weight: 600; color: #6B7280">sub-orbital</span><svg width="130" height="18" viewBox="0 0 130 18" aria-hidden="true"><line x1="0" y1="17" x2="130" y2="17" stroke="#E5E7EB" stroke-width="1"></line></svg></div>
+<div style="display: flex; flex-direction: column; gap: 3px"><span class="lbl">Dyn. pressure</span><span style="font-size: 18px; font-weight: 600">12.1 kPa</span><svg width="130" height="18" viewBox="0 0 130 18" aria-hidden="true"><polyline points="0,15 25,7 45,2 65,6 90,11 130,14" fill="none" stroke="#111827" stroke-width="1"></polyline><circle cx="45" cy="2" r="1.8" fill="#111827"></circle></svg></div>
+<div style="display: flex; flex-direction: column; gap: 3px"><span class="lbl">Pitch</span><span style="font-size: 18px; font-weight: 600">38°</span><svg width="130" height="18" viewBox="0 0 130 18" aria-hidden="true"><polyline points="0,2 30,4 60,7 90,10 130,12" fill="none" stroke="#111827" stroke-width="1"></polyline></svg></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid #E5E7EB">
+<div style="display: flex; justify-content: space-between"><span class="lbl">Ascent losses · km/s</span><span style="font-size: 12px; color: #6B7280">limit 1.80</span></div>
+<div style="display: grid; grid-template-columns: 62px 1fr 34px; gap: 8px; align-items: center; font-size: 12px">
+<span style="color: #6B7280">Gravity</span><div style="position: relative; height: 1px; background: #E5E7EB"><div style="position: absolute; left: 0; top: -1px; width: 62%; height: 3px; background: #111827"></div><div style="position: absolute; left: 100%; top: -4px; width: 1px; height: 9px; background: #111827"></div></div><span style="text-align: right">1.12</span>
+<span style="color: #6B7280">Drag</span><div style="position: relative; height: 1px; background: #E5E7EB"><div style="position: absolute; left: 0; top: -1px; width: 8%; height: 3px; background: #111827"></div></div><span style="text-align: right">0.14</span>
+<span style="color: #6B7280">Steering</span><div style="position: relative; height: 1px; background: #E5E7EB"><div style="position: absolute; left: 0; top: -1px; width: 2%; height: 3px; background: #111827"></div></div><span style="text-align: right">0.03</span>
+</div>
+</div>
+</div>
+
+<div class="card" style="position: absolute; left: 1096px; top: 516px; width: 320px; height: 96px; box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; font-weight: 600">Zoom <span class="kbd">Scroll</span></span><span class="pill" style="background: #FFFFFF; border: 1px solid #E5E7EB">Altitude ×5</span></div>
+<div style="position: relative; height: 28px">
+<div style="position: absolute; left: 6px; right: 6px; top: 5px; height: 1px; background: #D1D5DB"></div>
+<div style="position: absolute; inset: 0; display: flex; justify-content: space-between; font-size: 11px; color: #6B7280">
+<a href="Design.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 5px; width: 40px; color: #6B7280; text-decoration: none"><span style="width: 9px; height: 9px; margin-top: 1px; border-radius: 50%; background: #FFFFFF; border: 1px solid #9CA3AF; box-sizing: border-box"></span>Pad</a>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 5px; width: 40px; color: #111827; font-weight: 600"><span style="width: 11px; height: 11px; border-radius: 50%; background: #FF6B00"></span>Ascent</span>
+<a href="LaunchZoomOut.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 5px; width: 40px; color: #6B7280; text-decoration: none"><span style="width: 9px; height: 9px; margin-top: 1px; border-radius: 50%; background: #FFFFFF; border: 1px solid #9CA3AF; box-sizing: border-box"></span>Orbit</a>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 5px; width: 40px"><span style="width: 9px; height: 9px; margin-top: 1px; border-radius: 50%; background: #FFFFFF; border: 1px solid #9CA3AF; box-sizing: border-box"></span>System</span>
+</div>
+</div>
+</div>
+
+<div class="card" style="position: absolute; left: 24px; top: 628px; width: 1392px; height: 52px; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 20px">
+<span style="font-size: 13px; font-weight: 600; white-space: nowrap">Breakpoints <span class="kbd">K</span></span>
+<div style="position: relative; flex: 1; height: 34px">
+<div style="position: absolute; left: 40px; right: 40px; top: 6px; height: 1px; background: #D1D5DB"></div>
+<div style="position: absolute; left: 40px; width: 27%; top: 5px; height: 3px; background: #111827"></div>
+<div style="position: absolute; inset: 0; display: flex; justify-content: space-between; font-size: 11px; color: #6B7280">
+<span style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 80px"><span style="width: 9px; height: 9px; margin-top: 2px; border-radius: 50%; background: #111827"></span>Liftoff</span>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 80px"><span style="width: 9px; height: 9px; margin-top: 2px; border-radius: 50%; background: #111827"></span>Max-Q</span>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 4px; width: 80px; color: #111827; font-weight: 600"><span class="pulse" style="width: 13px; height: 13px; border-radius: 50%; background: #FF6B00"></span>Booster sep</span>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 80px"><span style="width: 9px; height: 9px; margin-top: 2px; border-radius: 50%; background: #FFFFFF; border: 1px solid #9CA3AF; box-sizing: border-box"></span>MECO</span>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 80px"><span style="width: 9px; height: 9px; margin-top: 2px; border-radius: 50%; background: #FFFFFF; border: 1px solid #9CA3AF; box-sizing: border-box"></span>Stage sep</span>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 80px"><span style="width: 9px; height: 9px; margin-top: 2px; border-radius: 50%; background: #FFFFFF; border: 1px solid #9CA3AF; box-sizing: border-box"></span>Fairing</span>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 80px"><span style="width: 9px; height: 9px; margin-top: 2px; border-radius: 50%; background: #FFFFFF; border: 1px solid #9CA3AF; box-sizing: border-box"></span>SECO</span>
+<span style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 80px"><span style="width: 9px; height: 9px; margin-top: 2px; border-radius: 50%; background: #FFFFFF; border: 1px solid #9CA3AF; box-sizing: border-box"></span>Payload sep</span>
+</div>
+</div>
+</div>
+
+<div class="card" style="position: absolute; left: 24px; top: 696px; width: 1392px; height: 180px; box-sizing: border-box; padding: 16px 24px; display: flex; gap: 24px; align-items: stretch">
+
+<div style="display: flex; flex-direction: column; gap: 10px; width: 190px">
+<span class="lbl">Throttle</span>
+<span style="font-size: 28px; font-weight: 600">82%</span>
+<div style="position: relative; height: 14px"><div style="position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: #E5E7EB"></div><div style="position: absolute; left: 0; width: 82%; top: 6px; height: 2px; background: #FF6B00"></div><div style="position: absolute; left: calc(82% - 7px); top: 0; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; border: 1.5px solid #111827; box-sizing: border-box"></div></div>
+<div style="font-size: 12px; color: #6B7280; display: flex; gap: 6px; flex-wrap: wrap; align-items: center"><span class="kbd">Shift</span><span class="kbd">Ctrl</span>±5% <span class="kbd">Z</span><span class="kbd">X</span>max/cut</div>
+</div>
+
+<div style="width: 1px; background: #E5E7EB"></div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; width: 250px">
+<span class="lbl">Engine</span>
+<div style="display: flex; gap: 10px; flex: 1">
+<button class="btn" style="flex: 1; height: auto; flex-direction: column; gap: 6px; background: #FF6B00; border-color: #FF6B00; font-size: 14px; font-weight: 600">Burning <span class="kbd" style="background: #FFFFFF; border-color: #FFFFFF; color: #111827">I</span></button>
+<button class="btn" style="flex: 1.3; height: auto; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 12px; font-size: 14px; font-weight: 600">Stage<span style="font-size: 12px; font-weight: 400; color: #6B7280; text-align: left">Next: S1 sep, S2 ignite</span><span class="kbd">Space</span></button>
+</div>
+</div>
+
+<div style="width: 1px; background: #E5E7EB"></div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; width: 270px">
+<span class="lbl">Separation</span>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: 1; align-content: start">
+<button class="btn" style="justify-content: space-between; color: #6B7280; background: #F9FAFB">Boosters ✓ <span class="kbd">B</span></button>
+<button class="btn" style="justify-content: space-between">Fairing <span class="kbd">F</span></button>
+<button class="btn" style="justify-content: space-between">Deploy sat <span class="kbd">J</span></button>
+<button class="btn" style="justify-content: space-between; border-color: #EF4444; box-shadow: 0 0 0 1px #EF4444"><span style="display: flex; align-items: center; gap: 6px"><span class="dot" style="background: #EF4444"></span>Abort</span><span class="kbd">Hold R</span></button>
+</div>
+</div>
+
+<div style="width: 1px; background: #E5E7EB"></div>
+
+<div class="stripes-on" style="display: flex; flex-direction: column; gap: 8px; width: 330px; border-radius: 12px; border: 1px solid #FF6B00; padding: 10px 12px; box-sizing: border-box">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 13px; font-weight: 600">Autopilot</span><span class="pill" style="background: #FF6B00">Active</span></div>
+<label style="display: flex; justify-content: space-between; align-items: center; font-size: 13px">Gravity turn <span style="display: flex; align-items: center; gap: 8px"><span class="kbd">G</span><span style="position: relative; width: 32px; height: 18px; border-radius: 999px; background: #111827"><span style="position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF"></span></span></span></label>
+<label style="display: flex; justify-content: space-between; align-items: center; font-size: 13px">Auto-stage on empty <span style="position: relative; width: 32px; height: 18px; border-radius: 999px; background: #111827"><span style="position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF"></span></span></label>
+<label style="display: flex; justify-content: space-between; align-items: center; font-size: 13px">Circularize at Ap <span style="position: relative; width: 32px; height: 18px; border-radius: 999px; background: #E5E7EB"><span style="position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF"></span></span></label>
+</div>
+
+<div style="width: 1px; background: #E5E7EB"></div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; flex: 1">
+<span class="lbl">Time warp</span>
+<div style="display: flex; padding: 3px; border-radius: 9px; background: #F3F4F6">
+<button class="btn" style="flex: 1; height: 30px; padding: 0; border: 0; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.08)">1×</button>
+<button class="btn" style="flex: 1; height: 30px; padding: 0; border: 0; background: transparent; color: #6B7280">2×</button>
+<button class="btn" style="flex: 1; height: 30px; padding: 0; border: 0; background: transparent; color: #6B7280">10×</button>
+</div>
+<div style="font-size: 12px; color: #6B7280; line-height: 1.6"><span class="kbd">,</span> <span class="kbd">.</span> warp · locked in air<br><span class="kbd">W A S D Q E</span> attitude</div>
+</div>
+
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

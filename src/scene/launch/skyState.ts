@@ -1,0 +1,30 @@
+import { create } from 'zustand'
+import { pressureRatio } from '@/sim/atmosphere'
+import { smoothstep } from './view'
+
+/** Backdrops (display only). */
+export const SKY = {
+  /** Space mode on the ground: a pale daylight sky. */
+  day: '#D9E3EF',
+  /** On the way up: a deep blue, reached at darkness duskAt. */
+  dusk: '#2C4670',
+  duskAt: 0.55,
+  /** Space mode high up or zoomed out. */
+  space: '#0A0E17',
+} as const
+
+/** How dark the sky is now, 0 (day / light mode) … 1 (space). Written by <Sky>, read by the scene every frame. */
+export const sky = { dark: 0 }
+
+/** The HTML labels over the scene flip to light text when the sky is dark (with hysteresis, so they do not flicker). */
+export const useSkyDark = create<{ dark: boolean }>(() => ({ dark: false }))
+
+/**
+ * Darkness of the Space backdrop: the air thins with the camera's altitude
+ * (a pale sky on the pad, near-black by ~40 km), and zooming out to Orbit
+ * shows space whatever the altitude.
+ */
+export function skyDarkness(altitude: number, zoom: number): number {
+  const air = 1 - Math.pow(pressureRatio(Math.max(0, altitude)), 0.4)
+  return Math.max(Math.min(1, air), smoothstep(0.6, 1.6, zoom))
+}
