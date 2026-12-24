@@ -5,6 +5,7 @@ import { PIP } from '@/scene/launch/view'
 import { useFlight } from '@/store/flight'
 import { fmtFixed, fmtKms, fmtSmallMs } from '../format'
 import { ProgressLine, Sparkline } from './parts'
+import { fmtVoyageDistance } from '@/game/voyageHud'
 
 export function TelemetryCard({ hud }: { hud: FlightHud }) {
   // Orbit zoom swaps the ascent read-outs (q, pitch) for orbit ones (e, i), as in the mockups.
@@ -20,6 +21,9 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
   // A satellite's burns lose fractions of a m/s: km/s would read 0.00.
   const small = hud.stages.sat.present
   const fmtLoss = (x: number) => (small ? fmtSmallMs(x) : fmtKms(x))
+  // A voyage: distances about whichever body the conic is about, far out in Gm or AU.
+  const vy = hud.voyage
+  const dist = (m: number) => (vy && Math.abs(m) >= 1e9 ? fmtVoyageDistance(m) : `${fmtFixed(m / 1000, 1)} km`)
 
   if (hud.entry && (hud.entry.inAir || hud.entry.splashed || hud.entry.peakG > 0)) return <EntryTelemetry hud={hud} />
   if (hud.landing) return <BoosterTelemetry hud={hud} />
@@ -28,20 +32,20 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
     <section className="flex h-[400px] flex-col gap-3 p-4" aria-label="Telemetry">
       <div className="flex items-center justify-between">
         <h2 className="text-md font-semibold">Telemetry</h2>
-        <span className="text-xs text-muted">ECI · last 60 s</span>
+        <span className="text-xs text-muted">{vy ? `About ${vy.bodyName}` : 'ECI'} · last 60 s</span>
       </div>
 
       <div className="grid grid-cols-2 gap-x-3.5 gap-y-3">
-        <Cell label="Altitude" value={`${fmtFixed(hud.alt / 1000, 1)} km`}>
+        <Cell label="Altitude" value={dist(hud.alt)}>
           <Sparkline values={h.alt} />
         </Cell>
         <Cell label="Velocity" value={`${fmtKms(hud.speed)} km/s`}>
           <Sparkline values={h.speed} />
         </Cell>
-        <Cell label="Apoapsis" value={escape ? 'escape' : `${fmtFixed(hud.apAlt / 1000, 1)} km`}>
+        <Cell label="Apoapsis" value={escape ? (vy ? 'hyperbolic' : 'escape') : dist(hud.apAlt)}>
           <Sparkline values={h.ap.map((v) => Math.max(0, v))} target={targetKm} />
         </Cell>
-        <Cell label="Periapsis" value={subOrbital ? 'sub-orbital' : `${fmtFixed(hud.peAlt / 1000, 1)} km`} muted={subOrbital}>
+        <Cell label="Periapsis" value={subOrbital ? (vy ? 'impact' : 'sub-orbital') : dist(hud.peAlt)} muted={subOrbital}>
           <Sparkline values={h.pe.map((v) => Math.max(0, v))} target={subOrbital ? undefined : targetKm} />
         </Cell>
         {orbitZoom ? (

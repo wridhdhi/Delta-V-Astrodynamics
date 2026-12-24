@@ -67,16 +67,24 @@ export function PartsCard() {
               inUse={legs}
             />
           )}
+          {/* Act VI hardware (unlocks with the ion engine). */}
+          {isEngineUnlocked(ENGINES.ion, act) && (
+            <>
+              <InfoRow title="Departure stage" value={`${fmtTonnes(SLOTS.departure.capacity)} max`} sub={`Dry ${fmtTonnes(SLOTS.departure.tankDry)} · hydrolox or nuclear thermal · relights · Act VI`} inUse={Boolean(flown.departure)} />
+              <InfoRow title="Xenon tank" value={`${SLOTS.ion.capacity} kg max`} sub={`${SLOTS.ion.thrusters} × ${ENGINES.ion.thrustVac} N Hall thruster · Isp ${ENGINES.ion.ispVac.toLocaleString('en-US')} s · Act VI`} inUse={flown.sat?.engineId === 'ion'} />
+            </>
+          )}
           <InfoRow title="Solid booster" value={`${fmtTonnes(SLOTS.booster.fuel)} fixed`} sub={`Casing ${fmtTonnes(SLOTS.booster.casingDry)} · burns once, can't stop`} />
         </TabsContent>
         <TabsContent value="payload" className="flex flex-col gap-2">
-          <InfoRow title={PAYLOADS.relay1.name} value={fmtTonnes(PAYLOADS.relay1.mass)} sub="Relay satellite · deploy with J" inUse={!capsule} />
+          <InfoRow title={PAYLOADS.relay1.name} value={fmtTonnes(PAYLOADS.relay1.mass)} sub="Relay satellite · deploy with J" inUse={!capsule && flown.payloadId !== 'probe'} />
           {isEngineUnlocked(ENGINES.retro, act) && (
             <>
               <InfoRow title={`Capsule · ${PAYLOADS.capsule.name}`} value={fmtTonnes(PAYLOADS.capsule.mass)} sub="Crew capsule · heat shield, lifting entry · Act IV" inUse={capsule} />
               <InfoRow title="Parachutes" value="2 + 3" sub="Drogues 2 × 7 m, mains 3 × 25 m · open with Space · Act IV" inUse={capsule} />
             </>
           )}
+          {isEngineUnlocked(ENGINES.ion, act) && <InfoRow title={`Probe · ${PAYLOADS.probe.name}`} value={fmtTonnes(PAYLOADS.probe.mass)} sub="Interplanetary probe · leaves Earth on a departure stage · Act VI" inUse={flown.payloadId === 'probe'} />}
           <InfoRow title="Fairing" value={fmtTonnes(SLOTS.fairing.mass)} sub="Shields the payload · jettison with F" />
         </TabsContent>
       </Tabs>
@@ -93,7 +101,11 @@ function EngineRow({ engine }: { engine: EngineSpec }) {
   const unlocked = isEngineUnlocked(engine, act)
   const flown = useFlownConfig()
   // A satellite on station flies none of the launcher's engines.
-  const inUse = flown.sat || flown.retro
+  // Act VI: the departure stage's engine and the probe's ion engine.
+  const voyage = Boolean(flown.departure) || flown.sat?.engineId === 'ion'
+  const inUse = voyage
+    ? engine.id === flown.departure?.engineId || engine.id === flown.sat?.engineId
+    : flown.sat || flown.retro
     ? false
     : engine.id === 'akm'
       ? Boolean(flown.kick)

@@ -23,6 +23,9 @@
  *   aimed at the chosen periapsis; one capture burn there (Oberth).
  */
 import type { PlannedBurn } from '@/sim/autopilot'
+import { G0 } from '@/sim/constants'
+import { buildVehicle, deltaVBudget, stackFromSpec, type VehicleConfig } from '@/sim/vehicle'
+import type { BuildStats } from './autosize'
 import { BODIES, bodyState, ECLIPTIC_NORMAL, epochSeconds, heliocentricState, type BodyId } from '@/sim/bodies'
 import { captureDv, departureDv, impactParameter, periapsisSpeed, propagateConic, turnAngle } from '@/sim/conics'
 import { lambertUV } from '@/sim/lambert'
@@ -712,4 +715,21 @@ export function voyageVerdict(goal: VoyageGoal, sim: Simulation, w: VoyageWatch,
     if (el.e < 1 && dot3(s.r, s.v) < 0 && el.apAlt > 100_000_000) return { success: false, reason: 'missed-soi' }
   }
   return null
+}
+
+// ---------------------------------------------------------------------------
+// Design view: the probe and what is under it
+// ---------------------------------------------------------------------------
+
+/**
+ * Δv budget of a voyage build: only the departure stage (kick slot) and the
+ * probe's own engine fly; the launcher that put them in orbit is gone. The
+ * thrust-to-weight is the first engine's (vacuum, against g₀).
+ */
+export function voyageBuild(config: VehicleConfig, need: number): BuildStats {
+  const spec = buildVehicle(config)
+  const full = stackFromSpec(spec)
+  const budget = deltaVBudget({ ...full, boosters: null, s1: null, s2: null, fairingMass: 0 })
+  const thrust = spec.kick && spec.kick.fuelMass > 0 ? spec.kick.thrustVac : (spec.sat?.thrustVac ?? 0)
+  return { budget, twr: thrust / (budget.mass * G0), margin: need > 0 ? budget.total / need - 1 : 0 }
 }

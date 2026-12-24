@@ -287,6 +287,8 @@ export const RAIL_LABELS: Partial<Record<SimEventType, string>> = {
   periapsis: 'Periapsis',
   'departure-ignition': 'Burn',
   'departure-cutoff': 'Cut-off',
+  'thrusters-on': 'Thrust on',
+  'thrusters-off': 'Thrust off',
 }
 
 /** A level's rail from its event list: a repeated type becomes its 2nd, 3rd … occurrence ("SECO 2"). */
@@ -1313,6 +1315,11 @@ export class FlightSession {
     if (this.over) return { label: 'Flight over', enabled: false }
     if (this.sim.capsuleMode()) return this.capsuleStage()
     if (this.sim.boosterMode()) return this.boosterStage()
+    // Act VI: the departure stage under the probe: light it, then drop it.
+    if (this.sim.departure && s.stages.kick.attached && !s.stages.s2.attached && !s.stages.s1.attached) {
+      if (!s.stages.kick.ignited) return { label: 'ignite departure stage', enabled: true }
+      return { label: 'drop departure stage', enabled: !this.sim.isBurning('kick') }
+    }
     if (!this.anyIgnited) {
       // A level that starts in orbit has no Stage 1 (and a satellite on station not even Stage 2).
       if (s.stages.s1.attached) return { label: s.stages.boosters.attached ? 'ignite S1 + boosters' : 'ignite S1', enabled: true }
@@ -1380,6 +1387,8 @@ export class FlightSession {
   /** J: release the payload; on the capsule (Act IV), drop the retro pack (a burning one stays: a solid cannot be stopped). */
   deployPayload() {
     if (this.sim.capsuleMode()) return this.sim.state.stages.kick.attached && !this.sim.isBurning('kick') ? this.sim.jettisonRetro() : false
+    // Act VI: J drops the departure stage; the probe stays on its own.
+    if (this.voyage) return this.sim.dropDeparture()
     return this.sim.deployPayload()
   }
 

@@ -5,6 +5,7 @@ import { ENGINES } from '@/sim/parts'
 import { DEFAULT_VEHICLE } from '@/sim/vehicle'
 import { getLevel, levelConfig, levelNeed, type LevelMeta } from './levels'
 import { FlightSession } from './session'
+import { buildHud } from './hud'
 import { isEngineUnlocked } from './unlocks'
 import { captureDvAt, hohmannArrivalVInf, ionSpiral, porkchop, voyageSetup } from './voyage'
 
@@ -209,4 +210,22 @@ describe('Act VI · 6.4 Jupiter Capture', () => {
     expect(r.outcome).toBe('fail')
     expect(['fuel', 'no-capture']).toContain(r.reason)
   }, 60_000)
+})
+
+describe('Act VI HUD', () => {
+  it('builds the voyage rows from the sim on every level, before and after the flight', () => {
+    for (const id of ['6.1', '6.2', '6.3', '6.4']) {
+      const s = session(getLevel(id))
+      const h0 = buildHud(s)
+      expect(h0.voyage).not.toBeNull()
+      expect(h0.voyage!.body).toBe(s.sim.state.body)
+      expect(Number.isFinite(h0.voyage!.toTarget)).toBe(true)
+      expect(Number.isFinite(h0.voyage!.c3)).toBe(true)
+      expect(h0.nextStage.label).toBe(s.sim.departure ? 'ignite departure stage' : h0.nextStage.label)
+      fly(s, 400)
+      const h1 = buildHud(s)
+      expect(h1.result).not.toBeNull()
+      expect(h1.voyage!.lowestAlt === null || Number.isFinite(h1.voyage!.lowestAlt)).toBe(true)
+    }
+  }, 120_000)
 })

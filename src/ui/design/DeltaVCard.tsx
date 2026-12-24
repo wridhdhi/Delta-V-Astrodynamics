@@ -30,7 +30,7 @@ export function DeltaVCard() {
   let x = 0
   const segs = SEGMENTS.map((s) => {
     const dv = d.byStage[s.id].dv
-    const seg = { ...s, label: s.id === 'kick' && d.capsule ? 'Retro pack' : s.label, dv, left: x / scale, width: dv / scale }
+    const seg = { ...s, label: s.id === 'kick' && d.capsule ? 'Retro pack' : d.voyage && s.id === 'kick' ? 'Departure' : d.voyage && s.id === 'sat' ? 'Ion' : s.label, dv, left: x / scale, width: dv / scale }
     x += dv
     return seg
   })
@@ -50,7 +50,7 @@ export function DeltaVCard() {
         ? { dot: 'red' as const, text: `Kick motor ${ms(k.diff)} ${k.diff > 0 ? 'over' : 'short of'} burn 2` }
         : k
           ? { dot: 'emerald' as const, text: 'Burns covered · kick motor on target' }
-          : !d.upperOnly && d.twr <= 1
+          : !d.upperOnly && !d.voyage && d.twr <= 1
       ? { dot: 'red' as const, text: 'Cannot lift off · TWR ≤ 1' }
       : !d.need
         ? { dot: 'blue' as const, text: 'No goal' }

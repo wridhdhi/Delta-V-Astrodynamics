@@ -7,6 +7,7 @@ import { getLevel, levelConfig, levelNeed, resolveSite, type FlightPlanChoice, t
 import { loadBuild, saveBuild } from '@/game/save'
 import { ENGINES, type EngineId } from '@/sim/parts'
 import { buildVehicle, DEFAULT_VEHICLE, type VehicleConfig, type VehicleSpec } from '@/sim/vehicle'
+import { voyageBuild, type VoyageChoice } from '@/game/voyage'
 import { currentSiteId, useApp } from './app'
 
 export type DesignPart = 'payload' | 'kick' | 's2' | 's1' | 'boosters'
@@ -39,6 +40,8 @@ interface DesignState {
   retroAt: Record<string, number>
   /** Booster landing-burn height (m) the player picked, per level id (absent: the level's default). */
   landingAlt: Record<string, number>
+  /** Act VI: the voyage choices (TLI, porkchop cell, flyby or capture periapsis), per level id. */
+  voyageChoice: Record<string, VoyageChoice>
 
   select: (p: DesignPart) => void
   setViewMode: (m: ViewMode) => void
@@ -60,6 +63,7 @@ interface DesignState {
   setPhasingDays: (levelId: string, days: number) => void
   setRetroAt: (levelId: string, t: number) => void
   setLandingAlt: (levelId: string, m: number) => void
+  setVoyageChoice: (levelId: string, patch: VoyageChoice) => void
 }
 
 const loaded = loadBuild()
@@ -78,6 +82,7 @@ export const useDesign = create<DesignState>((set, get) => ({
   phasingDays: {},
   retroAt: {},
   landingAlt: {},
+  voyageChoice: {},
 
   select: (selected) => set({ selected }),
   setViewMode: (viewMode) => set({ viewMode }),
@@ -123,6 +128,7 @@ export const useDesign = create<DesignState>((set, get) => ({
   setPhasingDays: (levelId, days) => set((s) => ({ phasingDays: { ...s.phasingDays, [levelId]: days } })),
   setRetroAt: (levelId, t) => set((s) => ({ retroAt: { ...s.retroAt, [levelId]: t } })),
   setLandingAlt: (levelId, m) => set((s) => ({ landingAlt: { ...s.landingAlt, [levelId]: m } })),
+  setVoyageChoice: (levelId, patch) => set((s) => ({ voyageChoice: { ...s.voyageChoice, [levelId]: { ...s.voyageChoice[levelId], ...patch } } })),
 }))
 
 /** The flight-plan choices for a level (what the Launch view's session flies). */
@@ -132,6 +138,7 @@ export function planChoiceFor(
   phasingDays: Record<string, number> = useDesign.getState().phasingDays,
   retroAt: Record<string, number> = useDesign.getState().retroAt,
   landingAlt: Record<string, number> = useDesign.getState().landingAlt,
+  voyageChoice: Record<string, VoyageChoice> = useDesign.getState().voyageChoice,
 ): FlightPlanChoice {
   const k = turnRatio[levelId]
   const d = phasingDays[levelId]
@@ -142,6 +149,7 @@ export function planChoiceFor(
     ...(d !== undefined && { phasingDays: d }),
     ...(t !== undefined && { retroAtS: t }),
     ...(h !== undefined && { landingAltM: h }),
+    ...voyageChoice[levelId],
   }
 }
 
@@ -152,7 +160,8 @@ export function usePlanChoice(): FlightPlanChoice {
   const phasingDays = useDesign((s) => s.phasingDays)
   const retroAt = useDesign((s) => s.retroAt)
   const landingAlt = useDesign((s) => s.landingAlt)
-  return useMemo(() => planChoiceFor(levelId, turnRatio, phasingDays, retroAt, landingAlt), [levelId, turnRatio, phasingDays, retroAt, landingAlt])
+  const voyageChoice = useDesign((s) => s.voyageChoice)
+  return useMemo(() => planChoiceFor(levelId, turnRatio, phasingDays, retroAt, landingAlt, voyageChoice), [levelId, turnRatio, phasingDays, retroAt, landingAlt, voyageChoice])
 }
 
 export interface DesignDerived {
@@ -172,6 +181,8 @@ export interface DesignDerived {
   satelliteOnly: boolean
   /** The capsule flies alone on its retro pack (Act IV). */
   capsule: boolean
+  /** Act VI: a voyage (the departure stage and the probe fly alone). */
+  voyage: boolean
   /** The level fixes the retro pack's load, 0..1; null: the player's slider. */
   retroFixed: number | null
   /** The level fixes Stage 2's load (what the ascent left), 0..1; null: the player's slider. */
@@ -251,11 +262,13 @@ export function useDesignDerived(): DesignDerived {
     const upperOnly = Boolean(level.start)
     const satelliteOnly = level.start?.satelliteOnly === true
     const capsule = Boolean(level.hardware?.includes('capsule'))
-    const stats = evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule)
+    // Act VI: only the departure stage and the probe fly (the launcher is gone).
+    const voyage = Boolean(level.voyage)
+    const stats = voyage ? voyageBuild(config, need?.total ?? 1) : evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule)
     // A level with no Δv Need (a prediction) has no margin to speak of.
     const margin = need && need.total > 0 ? stats.margin : null
     // In orbit there is no weight to lift: any thrust will do.
-    const canFly = upperOnly ? stats.twr > 0 : stats.twr > 1
+    const canFly = upperOnly || voyage ? stats.twr > 0 : stats.twr > 1
     let kick: KickCheck | null = null
     const burns = need?.burns
     if (config.kick && burns && burns.length >= 2) {
@@ -292,6 +305,7 @@ export function useDesignDerived(): DesignDerived {
       upperOnly,
       satelliteOnly,
       capsule,
+      voyage,
       retroFixed: level.retro?.fill ?? null,
       upperFuelFixed: level.start?.upperFuelFraction ?? null,
       kick,

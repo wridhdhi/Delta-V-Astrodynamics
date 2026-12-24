@@ -16,6 +16,7 @@ import { thrustToWeight } from './flightMath'
 import { localSolarHour } from './groundTrack'
 import { getSite, goalApsides, slotPhasing, type LaunchSite, type LevelGoal } from './levels'
 import { DEFAULT_INCLINATION_TOLERANCE, type GoalCheck } from './mission'
+import { voyageHud, type VoyageHud } from './voyageHud'
 import {
   HISTORY_KEYS,
   railKey,
@@ -275,6 +276,8 @@ export interface FlightHud {
   predict: PredictHud | null
   entry: EntryHud | null
   landing: LandingHud | null
+  /** Act VI: the voyage rows (null on other levels). */
+  voyage: VoyageHud | null
   /** Engine burns started so far. */
   burns: number
   goal: GoalCheck | null
@@ -761,13 +764,13 @@ export function buildHud(session: FlightSession): FlightHud {
     throttle: s.throttle,
     sas: s.sas,
     mass: sim.mass(),
-    twr: thrustToWeight(sim, session.level.start !== undefined),
+    twr: thrustToWeight(sim, session.level.start !== undefined || session.level.voyage !== undefined),
 
     dvLeft,
     dvToGoal,
     margin,
     secondStarLabel: session.level.secondStar?.label ?? null,
-    startsInOrbit: session.level.start !== undefined,
+    startsInOrbit: session.level.start !== undefined || session.level.voyage !== undefined,
 
     losses: { ...s.losses },
     lossTotal: totalLosses(s.losses),
@@ -793,6 +796,7 @@ export function buildHud(session: FlightSession): FlightHud {
     predict: predictHud(session, goal),
     entry: entryHud(session, goal),
     landing: landingHud(session, goal),
+    voyage: voyageHud(session),
     burns: session.burns,
     goal: s.landed ? null : session.checkGoal(),
     ...subPoint(s.r, sim.env.rotationRate * s.t),

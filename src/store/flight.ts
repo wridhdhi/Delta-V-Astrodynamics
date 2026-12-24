@@ -55,7 +55,7 @@ const keyOf = (config: VehicleConfig, levelId: string, siteId: string | null, pl
   `${levelId}|${siteId ?? ''}|${JSON.stringify(config)}|${JSON.stringify(plan)}`
 const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(0, z))
 /** Opening zoom: the pad, or the Orbit stop for a level that starts in orbit. */
-const startZoom = (s: FlightSession) => (s.level.start ? 2 : 0)
+const startZoom = (s: FlightSession) => (s.level.start || s.level.voyage ? 2 : 0)
 
 export const useFlight = create<FlightStore>((set, get) => ({
   session: null,
