@@ -123,6 +123,35 @@ export function sunSyncInclination(a: number, e = 0, mu = MU, R = R_EARTH, J2 = 
   return Math.abs(c) <= 1 ? Math.acos(c) : NaN
 }
 
+export interface MeanElements {
+  a: number
+  e: number
+  inc: number
+  raan: number
+  argp: number
+  /** Mean anomaly, rad. */
+  M: number
+}
+
+/**
+ * Rails warp under J₂: advance the mean elements by dt with the secular rates
+ * (a, e, i fixed; Ω, ω, M linear in time; angles wrapped to [0, 2π)). Exact for
+ * the averaged first-order J₂ problem; the short-period terms (≈ 10 km in LEO) are
+ * left out, as rails warp already leaves out everything but the mean motion.
+ */
+export function advanceMeanElementsJ2(el: Readonly<MeanElements>, dt: number, mu = MU, R = R_EARTH, J2 = J2_EARTH, out: MeanElements = { ...el }): MeanElements {
+  const r = j2SecularRates(el.a, el.e, el.inc, mu, R, J2)
+  const TWO_PI = 2 * Math.PI
+  const wrap = (x: number) => ((x % TWO_PI) + TWO_PI) % TWO_PI
+  out.a = el.a
+  out.e = el.e
+  out.inc = el.inc
+  out.raan = wrap(el.raan + r.raanDot * dt)
+  out.argp = wrap(el.argp + r.argpDot * dt)
+  out.M = wrap(el.M + r.meanAnomalyDot * dt)
+  return out
+}
+
 export interface MolniyaDesign {
   /** Semi-major axis, m, from the period. */
   a: number

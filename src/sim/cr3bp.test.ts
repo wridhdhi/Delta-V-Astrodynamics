@@ -3,7 +3,7 @@ import {
   bicircularDerivs, correctLyapunov, cr3bpDerivs, cr3bpStmDerivs, determinant, dominantEigenvalue, EARTH_MOON,
   haloOrbit, hohmannLunarTransfer, inertialSpeedAbout, inertialToRotating, jacobi, jacobiAtRest, lagrangePoints,
   linearLibration, lowEnergyLunarTransfer, lyapunovGuess, MU_EARTH_MOON, periodDays, pseudoPotential, richardsonHalo,
-  rotatingToInertial, sunModel, tliForJacobi, zeroVelocityCurves,
+  rotatingToInertial, sunModel, tliForJacobi, zeroVelocityCurves, moonPerturbation, jacobiFromInertial, sunPerturbation,
 } from './cr3bp'
 import { Dopri5 } from './dopri'
 
@@ -143,6 +143,33 @@ describe('frames', () => {
   })
 })
 
+describe('the main-sim hook', () => {
+  it('Earth gravity + moonPerturbation in the inertial SI frame reproduces the CR3BP, and Jacobi stays put', () => {
+    const sys = EARTH_MOON
+    const s0 = [0.8, 0.1, 0.02, 0.05, 0.3, 0.01]
+    const T = 2
+    const rot = new Float64Array(s0)
+    new Dopri5(6, { rtol: 1e-12, atol: 1e-14 }).integrate(cr3bpDerivs(mu), 0, rot, T)
+    const expectI = rotatingToInertial(sys, rot, T, new Float64Array(6))
+    const y = rotatingToInertial(sys, s0, 0, new Float64Array(6))
+    const hook = moonPerturbation(sys)
+    const gE = sys.gm1 * 1e9
+    const a: [number, number, number] = [0, 0, 0]
+    const f = (t: number, s: Float64Array, d: Float64Array) => {
+      const r: [number, number, number] = [s[0]!, s[1]!, s[2]!]
+      const r3 = Math.hypot(r[0], r[1], r[2]) ** 3
+      a[0] = (-gE * r[0]) / r3; a[1] = (-gE * r[1]) / r3; a[2] = (-gE * r[2]) / r3
+      hook(r, [s[3]!, s[4]!, s[5]!], t, a)
+      d[0] = s[3]!; d[1] = s[4]!; d[2] = s[5]!; d[3] = a[0]; d[4] = a[1]; d[5] = a[2]
+    }
+    const c0 = jacobiFromInertial(sys, [y[0]!, y[1]!, y[2]!], [y[3]!, y[4]!, y[5]!], 0)
+    new Dopri5(6, { rtol: 1e-12, atol: 1e-6 }).integrate(f, 0, y, T * sys.timeS)
+    for (let i = 0; i < 3; i++) expect(Math.abs(y[i]! - expectI[i]!)).toBeLessThan(1_000)
+    expect(c0).toBeCloseTo(jacobi(s0, mu), 10)
+    expect(jacobiFromInertial(sys, [y[0]!, y[1]!, y[2]!], [y[3]!, y[4]!, y[5]!], T * sys.timeS)).toBeCloseTo(c0, 6)
+  })
+})
+
 describe('periodic orbits', () => {
   it('in-plane libration frequencies: λ(L1) = 2.3344, λ(L2) = 1.8626 (linear)', () => {
     expect(linearLibration(mu, 1).lambda).toBeCloseTo(2.3344, 4)
@@ -251,6 +278,33 @@ describe('lunar transfers', () => {
     const altKm = Math.hypot(y[0]! - 1 + mu, y[1]!, y[2]!) * 384_400 - 1_737.4
     expect(Math.abs(altKm - 100)).toBeLessThan(5)
     expect(inertialSpeedAbout(y, 1 - mu) * EARTH_MOON.speedKmS).toBeCloseTo(0.995 * Math.sqrt((2 * 4_902.800066) / 1_837.4), 2)
+  })
+})
+
+describe('the WSB arc in the main sim frame', () => {
+  it('Earth + moonPerturbation + sunPerturbation in Earth-centred SI flies the planned transfer to the Moon', () => {
+    const sys = EARTH_MOON
+    const r = lowEnergyLunarTransfer({ sunPhase: 125 * DEG, thetaMin: 130 * DEG, thetaMax: 140 * DEG, scan: 8 })!
+    const T = (r.tofDays * 86_400) / sys.timeS
+    // Start the inertial clock at departure: the frame angle there is −T, so theta0 = −T and the Sun phase follows.
+    const y = rotatingToInertial(sys, r.departure, 0, new Float64Array(6), { theta0: -T })
+    const moon = moonPerturbation(sys, -T)
+    const sun = sunPerturbation(sys, r.sunPhase + sunModel(sys).rate * -T, -T)
+    const gE = sys.gm1 * 1e9
+    const a: [number, number, number] = [0, 0, 0]
+    const f = (t: number, s: Float64Array, d: Float64Array) => {
+      const p: [number, number, number] = [s[0]!, s[1]!, s[2]!]
+      const v: [number, number, number] = [s[3]!, s[4]!, s[5]!]
+      const r3 = Math.hypot(p[0], p[1], p[2]) ** 3
+      a[0] = (-gE * p[0]) / r3; a[1] = (-gE * p[1]) / r3; a[2] = (-gE * p[2]) / r3
+      moon(p, v, t, a)
+      sun(p, v, t, a)
+      d[0] = v[0]; d[1] = v[1]; d[2] = v[2]; d[3] = a[0]; d[4] = a[1]; d[5] = a[2]
+    }
+    new Dopri5(6, { rtol: 1e-12, atol: 1e-6 }).integrate(f, 0, y, r.tofDays * 86_400)
+    const rot = inertialToRotating(sys, y, 0, new Float64Array(6))
+    const altKm = Math.hypot(rot[0]! - 1 + mu, rot[1]!, rot[2]!) * 384_400 - 1_737.4
+    expect(Math.abs(altKm - 100)).toBeLessThan(20)
   })
 })
 

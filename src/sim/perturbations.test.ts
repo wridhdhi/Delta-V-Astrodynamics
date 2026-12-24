@@ -3,7 +3,7 @@ import { DEG, MU, OMEGA_EARTH, R_EARTH } from './constants'
 import { Dopri5 } from './dopri'
 import { elementsFromState, stateFromElements } from './orbit'
 import {
-  ballisticCoefficient, CRITICAL_INCLINATION, decayRates, DRAG_SAIL, dragAcceleration, dragPerturbation,
+  advanceMeanElementsJ2, ballisticCoefficient, CRITICAL_INCLINATION, decayRates, DRAG_SAIL, dragAcceleration, dragPerturbation,
   exponentialDensity, exosphericTemperature, ipsDensity, j2Acceleration, j2Perturbation, j2Potential,
   j2SecularRates, J2_EARTH, maxAltitudeForLifetime, molniyaDesign, orbitLifetime, SIDEREAL_DAY, solarCycle,
   SOLAR_MAX, SOLAR_MEAN, SOLAR_MIN, sunSyncInclination, SUN_SYNC_RATE, thermosphereDensity, T_REF_TABLE,
@@ -104,6 +104,30 @@ describe('J₂ secular rates and design inclinations', () => {
     // Off the critical inclination by 1.6° (65°): apogee drifts 0.0174°/day, 6.4°/year.
     expect(degPerDay(j2SecularRates(m.a, m.e, 65 * DEG).argpDot)).toBeCloseTo(-0.0174, 4)
     expect(degPerDay(j2SecularRates(m.a, m.e, 60 * DEG).argpDot)).toBeCloseTo(0.0406, 4)
+  })
+
+  it('8.1 tolerance: 0.05° of inclination error drifts the node 0.0063°/day (2.3°/year of local time)', () => {
+    const a = R_EARTH + 600e3, i = sunSyncInclination(a)
+    const d = j2SecularRates(a, 0, i + 0.05 * DEG).raanDot - j2SecularRates(a, 0, i).raanDot
+    expect(degPerDay(d)).toBeCloseTo(0.00629, 5)
+    expect(degPerDay(d) * 365.25).toBeCloseTo(2.30, 2)
+    // A 28.5° orbit at the same height regresses −6.39°/day instead.
+    expect(degPerDay(j2SecularRates(a, 0, 28.5 * DEG).raanDot)).toBeCloseTo(-6.393, 3)
+  })
+
+  it('8.2 tolerance: 0.048° off 63.43° moves a Molniya apogee 0.2°/year (1° in 5 years); 1.6° off: 6.5°/year', () => {
+    const m = molniyaDesign(600e3)
+    const perYear = (di: number) => degPerDay(j2SecularRates(m.a, m.e, CRITICAL_INCLINATION + di * DEG).argpDot) * 365.25
+    expect(perYear(0.048)).toBeCloseTo(-0.198, 3)
+    expect(perYear(1.6)).toBeCloseTo(-6.48, 2)
+  })
+
+  it('rails: a year of mean-element advance turns a sun-sync node through 360°', () => {
+    const a = R_EARTH + 600e3
+    const el = { a, e: 0, inc: sunSyncInclination(a), raan: 1, argp: 0, M: 0 }
+    const out = advanceMeanElementsJ2(el, 365.2421897 * DAY)
+    expect(out.raan).toBeCloseTo(1, 9)
+    expect(advanceMeanElementsJ2(el, DAY).raan - 1).toBeCloseTo(0.98565 * DEG, 7)
   })
 
   it('direct integration with the J₂ hook reproduces Ω̇ of a 600 km sun-sync orbit within 0.5%', () => {
@@ -304,7 +328,7 @@ describe('orbit lifetime (averaged elements)', () => {
     expect(orbitLifetime(750e3, 750e3, sail, SOLAR_MIN, { inc }).years).toBeGreaterThan(80)
   })
 
-  it('the 25-year ceiling: ≈ 625 km bare, ≈ 830 km with the sail (solar cycle from minimum)', () => {
+  it('the 25-year ceiling: ≈ 633 km bare, ≈ 812 km with the sail (solar cycle from minimum)', () => {
     const inc = 98 * DEG
     const cyc = solarCycle(SOLAR_MIN, SOLAR_MAX, 0)
     const hBare = maxAltitudeForLifetime(ballisticCoefficient(150, 1), cyc, 25, { inc })
@@ -313,6 +337,15 @@ describe('orbit lifetime (averaged elements)', () => {
     expect(hBare / 1e3).toBeLessThan(660)
     expect(hSail / 1e3).toBeGreaterThan(780)
     expect(hSail / 1e3).toBeLessThan(880)
+  })
+
+  it('without a sail, lowering perigee to 550 km (53.4 m/s) gives 23.8 years', () => {
+    const ra = R_EARTH + 750e3, rp = R_EARTH + 550e3
+    const dv = Math.sqrt(MU / ra) - Math.sqrt((MU * 2 * rp) / (ra * (ra + rp)))
+    expect(dv).toBeCloseTo(53.4, 1)
+    const life = orbitLifetime(550e3, 750e3, ballisticCoefficient(150, 1), solarCycle(SOLAR_MIN, SOLAR_MAX, 0), { inc: sunSyncInclination(ra) })
+    expect(life.years).toBeGreaterThan(22)
+    expect(life.years).toBeLessThan(25)
   })
 
   it('a century of decay runs in milliseconds', () => {

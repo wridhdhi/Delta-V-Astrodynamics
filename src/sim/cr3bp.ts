@@ -367,7 +367,7 @@ export function correctLyapunov(mu: number, x0: number, vy0: number, tol = 1e-12
     if (Math.abs(vxf) < tol) break
     const phi = (r: number, c: number) => y[6 + r * 6 + c]!
     const corr = vxf / (phi(3, 4) - (d[3]! * phi(1, 4)) / y[4]!)
-    s0[4] -= corr
+    s0[4]! -= corr
   }
   return finishOrbit(mu, s0, 2 * half, it)
 }
@@ -401,8 +401,8 @@ export function correctHalo(mu: number, guess: ArrayLike<number>, tol = 1e-12, m
     const det = m11 * m22 - m12 * m21
     const dx0 = (-vxf * m22 + vzf * m12) / det
     const dvy0 = (-m11 * vzf + m21 * vxf) / det
-    s0[0] += dx0
-    s0[4] += dvy0
+    s0[0]! += dx0
+    s0[4]! += dvy0
   }
   return finishOrbit(mu, s0, 2 * half, it)
 }
@@ -830,4 +830,88 @@ export function tliForJacobi(C: number, leoAltKm = 200, phi = Math.PI, sys: Cr3b
   const p: Vec3 = [-mu + r0 * Math.cos(phi), r0 * Math.sin(phi), 0]
   const vRot = speedForJacobi(p, C, mu)
   return (vRot + r0) * sys.speedKmS - Math.sqrt(sys.gm1 / (r0 * sys.lengthKm))
+}
+
+// ---------------------------------------------------------------------------
+// Hooks for the main (inertial, Earth-centred, SI) sim
+// ---------------------------------------------------------------------------
+
+/**
+ * Third-body acceleration on a craft at r from a body at rB (both relative to
+ * the central body), m/s²: −μB [(r − rB)/|r − rB|³ + rB/|rB|³]. The second term
+ * is the central body's own acceleration toward B (the indirect term). Sets out.
+ */
+export function thirdBodyAcceleration(r: Readonly<Vec3>, rB: Readonly<Vec3>, muB: number, out: Vec3): Vec3 {
+  const dx = r[0] - rB[0], dy = r[1] - rB[1], dz = r[2] - rB[2]
+  const d2 = dx * dx + dy * dy + dz * dz
+  const d3 = d2 * Math.sqrt(d2)
+  const b2 = rB[0] * rB[0] + rB[1] * rB[1] + rB[2] * rB[2]
+  const b3 = b2 * Math.sqrt(b2)
+  out[0] = -muB * (dx / d3 + rB[0] / b3)
+  out[1] = -muB * (dy / d3 + rB[1] / b3)
+  out[2] = -muB * (dz / d3 + rB[2] / b3)
+  return out
+}
+
+/** Position of the secondary relative to the primary on the circular model at time tS (s), SI, in the xy plane. */
+export function secondaryPosition(sys: Cr3bpSystem, tS: number, out: Vec3, theta0 = 0): Vec3 {
+  const th = theta0 + tS / sys.timeS
+  const L = sys.lengthKm * 1e3
+  out[0] = L * Math.cos(th)
+  out[1] = L * Math.sin(th)
+  out[2] = 0
+  return out
+}
+
+/**
+ * The Moon on the circular CR3BP orbit as a perturbation hook for the
+ * Earth-centred inertial sim: `(r, v, t, out)` adds the third-body term (t in
+ * s). With Earth's μ set to the sim's central μ, the sim then integrates the
+ * CR3BP exactly (cr3bp.test.ts), and jacobiFromInertial is its diagnostic.
+ */
+export function moonPerturbation(sys: Cr3bpSystem = EARTH_MOON, theta0 = 0) {
+  const rM: Vec3 = [0, 0, 0], a: Vec3 = [0, 0, 0]
+  const muM = sys.gm2 * 1e9
+  return (r: Readonly<Vec3>, _v: Readonly<Vec3>, t: number, out: Vec3): void => {
+    secondaryPosition(sys, t, rM, theta0)
+    thirdBodyAcceleration(r, rM, muM, a)
+    out[0] += a[0]
+    out[1] += a[1]
+    out[2] += a[2]
+  }
+}
+
+/** Jacobi constant of an Earth-centred inertial SI state at sim time tS (s): the HUD diagnostic for Act IX. */
+export function jacobiFromInertial(sys: Cr3bpSystem, r: Readonly<Vec3>, v: Readonly<Vec3>, tS: number, theta0 = 0): number {
+  const s = inertialToRotating(sys, [r[0], r[1], r[2], v[0], v[1], v[2]], tS / sys.timeS, new Float64Array(6), { theta0 })
+  return jacobi(s, sys.mu)
+}
+
+/**
+ * The Sun of the bicircular model as a perturbation hook for the Earth-centred
+ * inertial sim (t in s). The Sun circles the Earth–Moon barycentre at 1 AU with
+ * the Sun's angle `sunPhase` from the Earth→Moon line at t = 0; its pull on the
+ * craft is taken relative to the barycentre's (the model's indirect term), so
+ * together with moonPerturbation this integrates exactly bicircularDerivs.
+ */
+export function sunPerturbation(sys: Cr3bpSystem, sunPhase: number, theta0 = 0) {
+  const sun = sunModel(sys)
+  const L = sys.lengthKm * 1e3
+  const muS = GM_SUN_KM * 1e9
+  const aS = sun.distance * L
+  return (r: Readonly<Vec3>, _v: Readonly<Vec3>, t: number, out: Vec3): void => {
+    const tn = t / sys.timeS
+    const thM = theta0 + tn // Earth→Moon line, inertial
+    const thS = thM + sunPhase + sun.rate * tn // the Sun, inertial
+    // Craft relative to the barycentre: r + r_Earth,b, r_Earth,b = −μ L (cos θM, sin θM).
+    const cx = r[0] - sys.mu * L * Math.cos(thM), cy = r[1] - sys.mu * L * Math.sin(thM), cz = r[2]
+    const sx = aS * Math.cos(thS), sy = aS * Math.sin(thS)
+    const dx = cx - sx, dy = cy - sy, dz = cz
+    const d2 = dx * dx + dy * dy + dz * dz
+    const d3 = d2 * Math.sqrt(d2)
+    const a3 = aS * aS * aS
+    out[0] += -muS * (dx / d3 + sx / a3)
+    out[1] += -muS * (dy / d3 + sy / a3)
+    out[2] += (-muS * dz) / d3
+  }
 }
