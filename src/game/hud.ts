@@ -15,6 +15,7 @@ import { thrustToWeight } from './flightMath'
 import { localSolarHour } from './groundTrack'
 import { getSite, goalApsides, slotPhasing, type LaunchSite, type LevelGoal } from './levels'
 import { DEFAULT_INCLINATION_TOLERANCE, type GoalCheck } from './mission'
+import type { RendezvousHud } from './rendezvous'
 import {
   HISTORY_KEYS,
   railKey,
@@ -274,6 +275,8 @@ export interface FlightHud {
   predict: PredictHud | null
   entry: EntryHud | null
   landing: LandingHud | null
+  /** Rendezvous (Act V): the target, the relative motion, the plan, the filter, the ports. */
+  rendezvous: RendezvousHud | null
   /** Engine burns started so far. */
   burns: number
   goal: GoalCheck | null
@@ -359,7 +362,7 @@ export function railProgress(session: FlightSession, stops: readonly BreakpointS
   while (j < stops.length - 1 && stops[j]!.na) j++
   const sim = session.sim
   const s = sim.state
-  if (k < 0 && !session.anyIgnited) return 0
+  if (k < 0 && !session.anyIgnited && !session.rv) return 0
   // A finished flight stops at the last stop it reached.
   if (session.result || session.over) return Math.max(0, k)
   const since = sim.met - (k >= 0 ? stops[k]!.met! : 0)
@@ -466,6 +469,15 @@ export function railProgress(session: FlightSession, stops: readonly BreakpointS
       f = lit > 0 ? (lit - sim.altitude) / lit : 0
       break
     }
+    // Act V: the rendezvous guidance knows how far its plan has come.
+    case 'rcs-on':
+    case 'rcs-off':
+    case 'first-fix':
+    case 'arrival':
+    case 'approach':
+    case 'contact':
+      f = session.rv ? session.rv.railFraction(stops[j]!.type) : 0
+      break
     default:
       // No measure of how near the event is: creep at most halfway.
       f = 0.5 * (1 - Math.exp(-since / 60))
@@ -788,6 +800,7 @@ export function buildHud(session: FlightSession): FlightHud {
     predict: predictHud(session, goal),
     entry: entryHud(session, goal),
     landing: landingHud(session, goal),
+    rendezvous: session.rv ? session.rv.hud() : null,
     burns: session.burns,
     goal: s.landed ? null : session.checkGoal(),
     ...subPoint(s.r, sim.env.rotationRate * s.t),

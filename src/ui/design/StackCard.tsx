@@ -15,6 +15,7 @@ import { currentAct, currentSiteId, useApp } from '@/store/app'
 import { stagingSnapshot } from '@/game/landingPlan'
 import { useDesign, useDesignDerived, type DesignPart } from '@/store/design'
 import { fmtBurn, fmtKms, fmtTonnes } from '../format'
+import { DOCK, RCS } from '@/sim/rcs'
 
 const BOOSTER_STEPS = [0, 2, 4] as const
 
@@ -215,6 +216,9 @@ function KickRow() {
 function SatelliteStack() {
   const d = useDesignDerived()
   const sat = d.spec.sat
+  // Act V: the translation quads (and on 5.4 the docking port) ride on Relay-1.
+  const rcs = d.spec.config.rcs === true
+  const dock = d.spec.config.dock === true
   return (
     <section className="hud-card absolute right-3 top-16 flex h-[520px] w-80 flex-col gap-2.5 p-4" aria-label="Stack">
       <div className="flex items-center justify-between">
@@ -224,7 +228,7 @@ function SatelliteStack() {
       <StackRow part="payload" className="flex flex-col gap-2 px-3 py-2.5">
         <div className="flex items-center justify-between">
           <span className="text-sm font-semibold">{d.spec.payloadName}</span>
-          <Badge dot="emerald">In GEO</Badge>
+          <Badge dot="emerald">{rcs ? 'In LEO' : 'In GEO'}</Badge>
         </div>
         <span className="text-xs text-muted">{fmtTonnes(d.spec.payloadMass)} dry · its own thrusters below</span>
       </StackRow>
@@ -240,6 +244,33 @@ function SatelliteStack() {
             <span>Load {Math.round(sat.fuelMass)} kg · full</span>
             <span>Δv {Math.round(d.byStage.sat.dv)} m/s</span>
           </div>
+        </div>
+      )}
+      {rcs && (
+        <div className="hud-row flex flex-col gap-2 p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold">RCS quads · translation</span>
+            <span className="text-xs text-muted">
+              {RCS.quads} × {RCS.perQuad} × {RCS.thrust} N · Isp {RCS.isp} s
+            </span>
+          </div>
+          <div className="flex justify-between text-xs text-muted">
+            <span>+{RCS.dryMass} kg · same hydrazine tank</span>
+            <span>
+              fore/aft {(RCS.axial / 1000).toFixed(2)} kN · sideways {(RCS.lateral / 1000).toFixed(2)} kN
+            </span>
+          </div>
+        </div>
+      )}
+      {dock && (
+        <div className="hud-row flex flex-col gap-2 p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold">Docking port</span>
+            <span className="text-xs text-muted">+{DOCK.mass} kg · on the nose</span>
+          </div>
+          <span className="text-xs text-muted">
+            Latches catch at {DOCK.closingMin}–{DOCK.closingMax} m/s, under {DOCK.lateralMax * 100} cm off the line and {DOCK.angleMaxDeg}° of tilt.
+          </span>
         </div>
       )}
       <p className="px-1 text-xs text-muted">

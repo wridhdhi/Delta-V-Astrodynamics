@@ -39,6 +39,8 @@ interface DesignState {
   retroAt: Record<string, number>
   /** Booster landing-burn height (m) the player picked, per level id (absent: the level's default). */
   landingAlt: Record<string, number>
+  /** Act V rendezvous choices the player picked, per level id (revolutions, Lambert cell, burn time, approach speed). */
+  rendezvousPlan: Record<string, RendezvousPlan>
 
   select: (p: DesignPart) => void
   setViewMode: (m: ViewMode) => void
@@ -60,7 +62,11 @@ interface DesignState {
   setPhasingDays: (levelId: string, days: number) => void
   setRetroAt: (levelId: string, t: number) => void
   setLandingAlt: (levelId: string, m: number) => void
+  setRendezvousPlan: (levelId: string, patch: RendezvousPlan) => void
 }
+
+/** The rendezvous fields of a flight plan (Act V). */
+export type RendezvousPlan = Pick<FlightPlanChoice, 'catchUpRevs' | 'lambertDepartS' | 'lambertTofS' | 'navBurnS' | 'approachMs'>
 
 const loaded = loadBuild()
 
@@ -78,6 +84,7 @@ export const useDesign = create<DesignState>((set, get) => ({
   phasingDays: {},
   retroAt: {},
   landingAlt: {},
+  rendezvousPlan: {},
 
   select: (selected) => set({ selected }),
   setViewMode: (viewMode) => set({ viewMode }),
@@ -123,6 +130,7 @@ export const useDesign = create<DesignState>((set, get) => ({
   setPhasingDays: (levelId, days) => set((s) => ({ phasingDays: { ...s.phasingDays, [levelId]: days } })),
   setRetroAt: (levelId, t) => set((s) => ({ retroAt: { ...s.retroAt, [levelId]: t } })),
   setLandingAlt: (levelId, m) => set((s) => ({ landingAlt: { ...s.landingAlt, [levelId]: m } })),
+  setRendezvousPlan: (levelId, patch) => set((s) => ({ rendezvousPlan: { ...s.rendezvousPlan, [levelId]: { ...s.rendezvousPlan[levelId], ...patch } } })),
 }))
 
 /** The flight-plan choices for a level (what the Launch view's session flies). */
@@ -132,6 +140,7 @@ export function planChoiceFor(
   phasingDays: Record<string, number> = useDesign.getState().phasingDays,
   retroAt: Record<string, number> = useDesign.getState().retroAt,
   landingAlt: Record<string, number> = useDesign.getState().landingAlt,
+  rendezvousPlan: Record<string, RendezvousPlan> = useDesign.getState().rendezvousPlan,
 ): FlightPlanChoice {
   const k = turnRatio[levelId]
   const d = phasingDays[levelId]
@@ -142,6 +151,7 @@ export function planChoiceFor(
     ...(d !== undefined && { phasingDays: d }),
     ...(t !== undefined && { retroAtS: t }),
     ...(h !== undefined && { landingAltM: h }),
+    ...rendezvousPlan[levelId],
   }
 }
 
@@ -152,7 +162,11 @@ export function usePlanChoice(): FlightPlanChoice {
   const phasingDays = useDesign((s) => s.phasingDays)
   const retroAt = useDesign((s) => s.retroAt)
   const landingAlt = useDesign((s) => s.landingAlt)
-  return useMemo(() => planChoiceFor(levelId, turnRatio, phasingDays, retroAt, landingAlt), [levelId, turnRatio, phasingDays, retroAt, landingAlt])
+  const rendezvousPlan = useDesign((s) => s.rendezvousPlan)
+  return useMemo(
+    () => planChoiceFor(levelId, turnRatio, phasingDays, retroAt, landingAlt, rendezvousPlan),
+    [levelId, turnRatio, phasingDays, retroAt, landingAlt, rendezvousPlan],
+  )
 }
 
 export interface DesignDerived {

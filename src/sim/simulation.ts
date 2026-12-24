@@ -52,6 +52,7 @@ import { RK4 } from './integrator'
 import { boosterAnglesFor, LAYOUT, liquidHeight, liquidRange, TANK_IDS, tankLength, type TankId } from './layout'
 import { circularSpeed, elementsFromState, launchAzimuth, propagateKepler, timeOfFlight, type OrbitElements } from './orbit'
 import { CD } from './parts'
+import { RCS, RCS_AXIS_FORCE } from './rcs'
 import {
   addScaled3,
   angle3,
@@ -146,6 +147,16 @@ export type SimEventType =
   | 'entry-burn'
   | 'landing-burn'
   | 'touchdown'
+  /** Act V: a translation burn on the RCS quads starts and stops. */
+  | 'rcs-on'
+  | 'rcs-off'
+  /** Act V · 5.3: the first range/angle fix on the target. */
+  | 'first-fix'
+  /** Act V: the chaser reaches its hold point near the target. */
+  | 'arrival'
+  /** Act V · 5.4: final approach begins, and the docking ports touch. */
+  | 'approach'
+  | 'contact'
   | 'crash'
   | 'breakup'
   | 'abort'
@@ -294,6 +305,16 @@ export interface SimState {
   cg: number
   capsule: CapsuleState
   booster: BoosterState
+  /** Act V: the second vehicle (the target), coasting on its own two-body orbit. Absent on every other level. */
+  target?: TargetState
+  /** Act V: translation RCS command, body x, y (the axis), z, each −1..1 (a pulse duty cycle). Absent: off. */
+  translate?: Vec3
+}
+
+/** The target of a rendezvous (Act V): a passive vehicle on its own orbit, inertial m and m/s. */
+export interface TargetState {
+  r: Vec3
+  v: Vec3
 }
 
 /**
@@ -366,6 +387,8 @@ export interface PilotInput {
   pitch: number
   yaw: number
   roll: number
+  /** Act V: translation RCS keys, each −1/0/+1: [fore, up, right]. */
+  translate?: Vec3
 }
 
 export const NO_INPUT: PilotInput = { pitch: 0, yaw: 0, roll: 0 }
@@ -498,6 +521,10 @@ export class Simulation {
   private liftOn = true
   /** Stage 1 alone on its way home, held over a step. */
   private boosterOn = false
+  /** Translation RCS this step: body-frame force, N, its size, and the hydrazine it burns, kg/s. */
+  private readonly rcsF = vec3()
+  private rcsMag = 0
+  private rcsMdot = 0
   private readonly opts: SimOptions
 
   // Scratch.
@@ -682,6 +709,47 @@ export class Simulation {
     s.cg = this.mp.cg
     this.emit('stage-sep')
     return true
+  }
+
+  /** Act V: put a second vehicle (the target) on its own orbit. It coasts by Kepler's equation alongside the flight. */
+  startTarget(r: Readonly<Vec3>, v: Readonly<Vec3>) {
+    this.state.target = { r: [r[0], r[1], r[2]], v: [v[0], v[1], v[2]] }
+  }
+
+  /**
+   * Act V: command the translation RCS, body x, y (along the axis), z, each
+   * −1..1 (the share of each pulse period the thrusters fire). Needs the
+   * quads (config.rcs) and hydrazine; zero stops them.
+   */
+  setTranslation(cmd: Readonly<Vec3>) {
+    const s = this.state
+    if (!this.spec.config.rcs) return
+    const c = (x: number) => (Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0)
+    s.translate = [c(cmd[0]), c(cmd[1]), c(cmd[2])]
+  }
+
+  /** The translation RCS is firing (a non-zero command, hydrazine aboard, the flight going on). */
+  translating(): boolean {
+    const s = this.state
+    const c = s.translate
+    if (!c || !this.spec.config.rcs || s.crashed || s.aborted || !s.stages.sat.attached || s.stages.sat.fuel <= 0) return false
+    return c[0] !== 0 || c[1] !== 0 || c[2] !== 0
+  }
+
+  /** Record a flight event from outside the sim (Act V guidance: its burns, the first fix, contact). */
+  mark(type: SimEventType, extra: Partial<SimEvent> = {}) {
+    this.emit(type, extra)
+  }
+
+  /** The target coasts on its orbit. */
+  private stepTarget(dt: number) {
+    const tg = this.state.target
+    if (!tg) return
+    const r = vec3(), v = vec3()
+    if (propagateKepler(tg.r, tg.v, dt, this.env.mu, r, v)) {
+      tg.r = r
+      tg.v = v
+    }
   }
 
   /** A deep copy of the state (planning runs restore it into a fresh sim). */
@@ -887,6 +955,7 @@ export class Simulation {
     const s = this.state
     if (s.landed || s.crashed || s.aborted || s.ullage) return false
     if (STAGE_IDS.some((id) => this.isBurning(id))) return false
+    if (this.translating()) return false
     // A capsule coming down rides the rails as far as the top of the air (coastOnRails stops there),
     // and so do pieces still above the air with it (its spent retro pack).
     const capsule = this.capsuleMode() && !s.capsule.splashed
@@ -921,6 +990,7 @@ export class Simulation {
         d.v = dv
       }
     }
+    this.stepTarget(dt)
     s.t += dt
     if (s.sas || s.guided) {
       this.targetQuat(s.q)
@@ -1361,6 +1431,7 @@ export class Simulation {
         if (!s.crashed) s.q = quatNormalize(quatMul(quatFromAxisAngle([0, 0, 1], w * dt), s.q))
       }
       this.stepDebris(dt)
+      this.stepTarget(dt)
       return
     }
 
@@ -1385,6 +1456,8 @@ export class Simulation {
       this.burnMdot[id] = mdot
       this.mdotTotal += mdot
     }
+    this.updateRcs(dt)
+    this.mdotTotal += this.rcsMdot
     this.updateUllage()
 
     const m0 = this.mass()
@@ -1403,6 +1476,8 @@ export class Simulation {
     for (const id of STAGE_IDS) {
       s.stages[id].fuel = Math.max(0, s.stages[id].fuel - this.burnMdot[id] * dt)
     }
+    if (this.rcsMdot > 0) s.stages.sat.fuel = Math.max(0, s.stages.sat.fuel - this.rcsMdot * dt)
+    this.stepTarget(dt)
     s.t += dt
     if (capsule) this.capsuleAfterStep(dt)
     if (booster) this.boosterAfterStep(dt)
@@ -1629,6 +1704,32 @@ export class Simulation {
       if (!s.events.some((e) => e.type === 'ullage' && s.t - e.t < 30)) this.emit('ullage', { stage: id })
       return
     }
+  }
+
+  /**
+   * Translation RCS for this step (Act V): each body axis pushes with its
+   * share of its quads' force (held through the RK4 stages, like the gimbal),
+   * burning hydrazine at F / (Isp g₀), capped by what the tank holds.
+   */
+  private updateRcs(dt: number) {
+    const F = this.rcsF
+    F[0] = F[1] = F[2] = 0
+    this.rcsMag = 0
+    this.rcsMdot = 0
+    if (!this.translating()) return
+    const c = this.state.translate!
+    let sum = 0
+    for (let i = 0; i < 3; i++) {
+      F[i] = c[i]! * RCS_AXIS_FORCE[i]!
+      sum += Math.abs(F[i]!)
+    }
+    let mdot = sum / (RCS.isp * G0)
+    const fuel = this.state.stages.sat.fuel - this.burnMdot.sat * dt
+    const k = mdot > 0 && mdot * dt > fuel ? Math.max(0, fuel / (mdot * dt)) : 1
+    mdot *= k
+    for (let i = 0; i < 3; i++) F[i]! *= k
+    this.rcsMdot = mdot
+    this.rcsMag = len3(F)
   }
 
   // -------------------------------------------------------------------------
@@ -1978,7 +2079,8 @@ export class Simulation {
     this.boosterLoads(Tbooster, mp.cg, bF, bT)
     const gx = this.gimbalX, gz = this.gimbalZ
     const cosG = Math.sqrt(Math.max(0, 1 - gx * gx - gz * gz))
-    const thrustB: Vec3 = [Tliq * gx + bF[0], Tsolid + bF[1] + Tliq * cosG + this.ullageF, Tliq * gz + bF[2]]
+    const rF = this.rcsF
+    const thrustB: Vec3 = [Tliq * gx + bF[0] + rF[0], Tsolid + bF[1] + Tliq * cosG + this.ullageF + rF[1], Tliq * gz + bF[2] + rF[2]]
     Tsolid += Tbooster
     const thrustI = quatRotate(q, thrustB, vec3())
     const Ttot = Tsolid + Tliq
@@ -2092,6 +2194,8 @@ export class Simulation {
       out[DVI] = 0
     }
     out[LD] = vrel > 1e-6 ? Math.max(0, -(Fa[0] * vrx + Fa[1] * vry + Fa[2] * vrz) / (vrel * m)) : 0
+    // Translation RCS: Δv delivered (not an ascent loss of any kind).
+    if (this.rcsMag > 0) out[DVI] += this.rcsMag / m
   }
 
   // -------------------------------------------------------------------------

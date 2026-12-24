@@ -41,6 +41,10 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
       : en.inAir
         ? { label: 'Entry', dot: 'orange' as const }
         : { label: 'In orbit', dot: 'ink' as const }
+    : hud.rendezvous
+    ? hud.rendezvous.dock?.contact?.captured
+      ? { label: 'Docked', dot: 'emerald' as const }
+      : { label: 'Chaser', dot: 'ink' as const }
     : hud.stages.sat.present
     ? { label: 'In GEO', dot: 'emerald' as const }
     : {
@@ -85,7 +89,7 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
           const gone = !row.present || row.status === 'separated'
           const pill = ld && r.id === 's1' && ld.burn ? { label: `${ld.engines}/${ld.engineCount} lit`, tone: 'orange' as const } : stagePill(row, hud.ullage)
           return (
-            <StageLine key={r.id} label={en && r.id === 'kick' ? 'Retro pack' : ld ? 'Stage 1 · booster' : r.label} muted={gone} pill={pill}>
+            <StageLine key={r.id} label={en && r.id === 'kick' ? 'Retro pack' : ld ? 'Stage 1 · booster' : hud.rendezvous && r.id === 'sat' ? 'Hydrazine tank' : r.label} muted={gone} pill={pill}>
               {gone ? (
                 <span className="text-xs text-muted">—</span>
               ) : (
@@ -94,6 +98,11 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
             </StageLine>
           )
         })}
+        {hud.rendezvous && (
+          <StageLine label="RCS quads · 16 × 440 N" muted={false} pill={hud.rendezvous.burning || hud.rendezvous.duty.some((x) => x !== 0) ? { label: 'Firing', tone: 'orange' } : hud.rendezvous.manual ? { label: 'By hand', dot: 'orange' } : { label: 'Guided', dot: 'emerald' }}>
+            <span className="text-xs text-muted">{hud.rendezvous.rcsUsed.toFixed(2)} kg used{hud.rendezvous.dock ? ' · docking port' : ''}</span>
+          </StageLine>
+        )}
         {ld && (
           <StageLine label="Legs · grid fins" muted={false} pill={ld.legs ? { label: 'Legs out', tone: 'orange' } : { label: 'Stowed' }}>
             <span className="text-xs text-muted">{ld.legs ? 'four legs down' : 'open with the landing burn'}</span>

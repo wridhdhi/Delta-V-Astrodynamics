@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { directionToDisplay, toDisplay } from '@/game/flightMath'
 import { keyboard } from '@/input/controller'
 import { DEG } from '@/sim/constants'
+import { DOCK } from '@/sim/rcs'
 import type { PilotInput } from '@/sim/simulation'
 import { cross3, dot3, normalize3, quatMul, reject3, rotateAxis3, vec3, type Quat, type Vec3 } from '@/sim/vec3'
 import { ALTITUDE_EXAGGERATION, useFlight } from '@/store/flight'
@@ -33,6 +34,8 @@ function pilotInput(): PilotInput {
     pitch: axis('pitch.up', 'pitch.down'),
     yaw: axis('yaw.right', 'yaw.left'),
     roll: axis('roll.right', 'roll.left'),
+    // Act V: translation RCS, [fore, up, right].
+    translate: [axis('translate.fore', 'translate.aft'), axis('translate.up', 'translate.down'), axis('translate.right', 'translate.left')],
   }
 }
 
@@ -167,6 +170,8 @@ export function CameraRig() {
     view.magnify = view.sDisp / S_TRUE
     const { bottom, top } = stackExtent(s, sess.spec.kick !== null)
     view.stackLength = top - bottom
+    // Act V: the magnified chaser grows about its docking port, so the port sits where it truly is (the station grows about its own).
+    if (sess.rv) for (let i = 0; i < 3; i++) view.nozzle[i] = view.nozzle[i]! + view.axis[i]! * (DOCK.portStation / S_TRUE) * (S_TRUE - view.sDisp)
     const mid = ((top + bottom) / 2) * view.sDisp
     for (let i = 0; i < 3; i++) view.centre[i] = view.nozzle[i]! + view.axis[i]! * mid
 

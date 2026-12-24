@@ -22,6 +22,7 @@ export type LabelId =
   | 'lat1'
   | 'lon0'
   | 'lon1'
+  | 'station'
 
 /** Graticule labels: the two major parallels and two major meridians nearest the vehicle. */
 export const GRID_LABELS = ['lat0', 'lat1', 'lon0', 'lon1'] as const
