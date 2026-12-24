@@ -8,7 +8,7 @@ import { cross3, len3, vec3, type Vec3 } from '@/sim/vec3'
 import { DEFAULT_VEHICLE } from '@/sim/vehicle'
 import { buildHud } from './hud'
 import { getLevel, levelConfig, levelNeed, nextLevel, SITES, validateLevel, type FlightPlanChoice } from './levels'
-import { catchUpOrbit, lambertCost, phasingGainDeg, porkchop, rendezvousIdealDv, rendezvousStart } from './rendezvous'
+import { catchUpOrbit, lambertCost, navBest, navCost, navSigmas, phasingGainDeg, porkchop, rendezvousIdealDv, rendezvousStart } from './rendezvous'
 import { FlightSession, type FlightResult } from './session'
 
 const FRAME = 1 / 60
@@ -171,5 +171,68 @@ describe('Act V · 5.2 Lambert (fixed-time intercept)', () => {
     const r = flyToResult(session('5.2', {}, false), 20_000)
     expect(r.outcome).toBe('fail')
     expect(r.reason).toBe('fuel')
+  })
+})
+
+describe('Act V · 5.3 Noisy Eyes (navigation filter)', () => {
+  const l = getLevel('5.3')
+
+  it('follows 5.2; waiting for fixes trades Δv for a smaller miss', () => {
+    expect(() => validateLevel(l, new Set(SITES.map((s) => s.id)))).not.toThrow()
+    expect(nextLevel('5.2')?.id).toBe('5.3')
+    const early = navSigmas(l, 60, MU), late = navSigmas(l, 1500, MU)
+    expect(late.atBurn).toBeLessThan(early.atBurn / 4)
+    expect(late.miss).toBeLessThan(early.miss / 10)
+    expect(late.measurements).toBeGreaterThan(early.measurements)
+    const best = navBest(l, MU)
+    expect(navCost(l, 1500, MU)!.total).toBeGreaterThan(best.total)
+    expect(navCost(l, 2400, MU)!.total).toBeGreaterThan(navCost(l, 1500, MU)!.total)
+  })
+
+  it('burns at T+25:00 on the estimate: within 15 m, ★★★; the ellipse shrinks as fixes add up', () => {
+    const s = session('5.3', { navBurnS: 1500 })
+    const cards: { type: string; equation: string }[] = []
+    const sigmas: number[] = []
+    for (let frames = 0; (!s.result || s.breakpoint) && s.sim.state.t < 8_000; frames++) {
+      if (frames > 400_000) throw new Error('stalled')
+      if (s.breakpoint) {
+        cards.push({ type: s.breakpoint.type, equation: s.breakpoint.card.equation })
+        sigmas.push(buildHud(s).rendezvous!.nav!.sigmaPos)
+        s.continueBreakpoint()
+      }
+      s.setWarp(10_000)
+      s.tick(FRAME)
+    }
+    const r = s.result!
+    expect(cards.map((c) => c.type)).toEqual(['first-fix', 'rcs-on', 'rcs-off', 'rcs-on', 'rcs-off', 'arrival'])
+    // First fix, departure, arrival: each estimate tighter than the last.
+    expect(sigmas[1]!).toBeLessThan(sigmas[0]! / 5)
+    expect(sigmas[3]!).toBeLessThan(sigmas[1]!)
+    expect(r.outcome).toBe('success')
+    expect(r.stars.stars).toBe(3)
+    expect(r.rendezvous!.rangeM).toBeLessThan(15)
+    expect(r.rendezvous!.nav!.count).toBeGreaterThan(100)
+    // σ_ρ = a m + b‰ · ρ = c m: the first fix's range noise.
+    const [a, b, c] = numbers(cards[0]!.equation)
+    const rho = c! - a!
+    expect(rho / (b! / 1000)).toBeGreaterThan(4000)
+    expect(rho / (b! / 1000)).toBeLessThan(6000)
+    // The same seed flies the same flight.
+    const again = flyToResult(session('5.3', { navBurnS: 1500 }, false), 8_000)
+    expect(again.rendezvous!.rangeM).toBe(r.rendezvous!.rangeM)
+  })
+
+  it('burning at T+1:00 aims at a blurry target and misses: rv-miss', () => {
+    const r = flyToResult(session('5.3', { navBurnS: 60 }, false), 8_000)
+    expect(r.outcome).toBe('fail')
+    expect(r.reason).toBe('rv-miss')
+    expect(r.rendezvous!.rangeM).toBeGreaterThan(50)
+  })
+
+  it('burning at T+40:00 arrives, but pays too much Δv for ★★★', () => {
+    const r = flyToResult(session('5.3', { navBurnS: 2400 }, false), 8_000)
+    expect(r.outcome).toBe('success')
+    expect(r.stars.stars).toBe(2)
+    expect(r.precision.value).toBeGreaterThan(50)
   })
 })
