@@ -1,0 +1,25 @@
+# Netlify: static Vite build (single-page app, no server code).
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Hashed bundles and fonts never change: cache them for a year.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# index.html must always be fresh so a new deploy is picked up.
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+# Any unknown path serves the app.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
