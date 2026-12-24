@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { MU, R_EARTH } from '@/sim/constants'
-import { circularSpeed, visViva } from '@/sim/orbit'
+import { absoluteState } from '@/sim/cw'
+import { solveLambert } from '@/sim/lambert'
+import { circularSpeed, propagateKepler, visViva } from '@/sim/orbit'
 import { RCS } from '@/sim/rcs'
-import { len3 } from '@/sim/vec3'
+import { cross3, len3, vec3, type Vec3 } from '@/sim/vec3'
 import { DEFAULT_VEHICLE } from '@/sim/vehicle'
 import { buildHud } from './hud'
 import { getLevel, levelConfig, levelNeed, nextLevel, SITES, validateLevel, type FlightPlanChoice } from './levels'
-import { catchUpOrbit, phasingGainDeg, rendezvousIdealDv } from './rendezvous'
+import { catchUpOrbit, lambertCost, phasingGainDeg, porkchop, rendezvousIdealDv, rendezvousStart } from './rendezvous'
 import { FlightSession, type FlightResult } from './session'
 
 const FRAME = 1 / 60
@@ -109,5 +111,65 @@ describe('Act V · 5.1 Catch-up (phasing to a second craft)', () => {
     expect(r.outcome).toBe('fail')
     expect(r.reason).toBe('rv-time')
     expect(r.stars.stars).toBe(0)
+  })
+})
+
+describe('Act V · 5.2 Lambert (fixed-time intercept)', () => {
+  const l = getLevel('5.2')
+
+  it('follows 5.1; the Lambert arc from the chaser reaches the hold point in the time asked', () => {
+    expect(() => validateLevel(l, new Set(SITES.map((s) => s.id)))).not.toThrow()
+    expect(nextLevel('5.1')?.id).toBe('5.2')
+    // Independent of the game's cost function: solve, then propagate the departure state for the flight time.
+    const st = rendezvousStart(l, MU)
+    const departS = 2000, tofS = 2800
+    const rc = vec3(), vc = vec3(), rt = vec3(), vt = vec3(), r2 = vec3(), v2 = vec3()
+    expect(propagateKepler(st.chaser.r, st.chaser.v, departS, MU, rc, vc)).toBeTruthy()
+    expect(propagateKepler(st.target.r, st.target.v, departS + tofS, MU, rt, vt)).toBeTruthy()
+    const hold = absoluteState({ r: [...l.rendezvous!.holdM!] as Vec3, v: [0, 0, 0] }, rt, vt)
+    const sol = solveLambert(rc, hold.r, tofS, MU, cross3(rc, vc))!
+    expect(sol).not.toBeNull()
+    expect(propagateKepler(rc, sol.v1, tofS, MU, r2, v2)).toBeTruthy()
+    expect(len3([r2[0] - hold.r[0], r2[1] - hold.r[1], r2[2] - hold.r[2]])).toBeLessThan(1)
+    const c = lambertCost(l, departS, tofS, MU)!
+    expect(c.dv1).toBeCloseTo(len3([sol.v1[0] - vc[0], sol.v1[1] - vc[1], sol.v1[2] - vc[2]]), 6)
+  })
+
+  it('the porkchop minimum is a refined grid cell, cheaper than every cell, and away from the 180° fold', () => {
+    const pc = porkchop(l, MU)
+    expect(pc.min.total).toBeGreaterThan(60)
+    expect(pc.min.total).toBeLessThan(75)
+    for (const row of pc.total) for (const x of row) if (Number.isFinite(x)) expect(x).toBeGreaterThanOrEqual(pc.min.total - 1e-9)
+    const c = lambertCost(l, pc.min.departS, pc.min.tofS, MU)!
+    expect(c.total).toBeCloseTo(pc.min.total, 9)
+    expect(Math.abs(Math.abs(c.dnuDeg) - 180)).toBeGreaterThan(0.05)
+    // Need follows the plan: the default (leave at 10 min, 40 min in flight) costs several times the minimum.
+    expect(levelNeed(l, undefined, {}).ideal).toBeGreaterThan(3 * pc.min.total)
+  })
+
+  it('flies the porkchop minimum to ★★★, and the cards balance', () => {
+    const pc = porkchop(l, MU)
+    const s = session('5.2', { lambertDepartS: pc.min.departS, lambertTofS: pc.min.tofS })
+    const cards: { type: string; equation: string }[] = []
+    const r = flyToResult(s, 20_000, cards)
+    expect(cards.map((c) => c.type)).toEqual(['rcs-on', 'rcs-off', 'rcs-on', 'rcs-off', 'arrival'])
+    expect(r.outcome).toBe('success')
+    expect(r.stars.stars).toBe(3)
+    expect(r.rendezvous!.rangeM).toBeLessThan(100)
+    // Δv₁ + Δv₂ = a + b = c m/s.
+    const [a, b, c] = numbers(cards[0]!.equation).slice(0, 3)
+    expect(Math.abs(a! + b! - c!)).toBeLessThanOrEqual(0.011)
+    expect(c!).toBeCloseTo(pc.min.total, 1)
+    // Δv spent / porkchop minimum = x / y m/s = z %.
+    const [spent, ideal, pct] = numbers(cards[4]!.equation)
+    expect(ideal!).toBeCloseTo(pc.min.total, 1)
+    expect(Math.abs(((spent! - ideal!) / ideal!) * 100 - pct!)).toBeLessThan(0.1)
+    expect(pct!).toBeLessThan(5)
+  })
+
+  it('the default plan needs more than the tank holds: fuel', () => {
+    const r = flyToResult(session('5.2', {}, false), 20_000)
+    expect(r.outcome).toBe('fail')
+    expect(r.reason).toBe('fuel')
   })
 })
