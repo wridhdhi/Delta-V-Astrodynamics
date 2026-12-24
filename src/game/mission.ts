@@ -14,6 +14,7 @@
 import { DEG, R_EARTH } from '@/sim/constants'
 import type { OrbitElements } from '@/sim/orbit'
 import type { LevelGoal, Precision, PrecisionMetric } from './levels'
+import { isVoyageGoal } from './voyage'
 
 /** Periapsis below this after the final burn fails an orbit flight (spec). */
 export const ORBIT_MIN_PE = 120_000
@@ -54,6 +55,12 @@ export interface GoalCheck {
   /** Landing: standing on its legs (they took the touchdown), and on the pad. */
   landed?: boolean
   pad?: boolean
+  /** Voyage (Act VI): into the target's SOI; periapsis in its band; on a closed orbit about it; apoapsis under the limit; perihelion after a flyby under the limit. */
+  soi?: boolean
+  periapsis?: boolean
+  captured?: boolean
+  apoapsis?: boolean
+  perihelion?: boolean
   met: boolean
 }
 
@@ -85,6 +92,8 @@ export function angleDiffDeg(a: number, b: number): number {
 }
 
 export function checkGoal(el: OrbitElements, goal: LevelGoal, ctx: GoalContext): GoalCheck {
+  // A voyage is checked on its watch of the flight (voyage.ts, through the session).
+  if (isVoyageGoal(goal)) return { met: false }
   if (goal.type === 'groundtrack') {
     const pass = ctx.passMiss !== undefined && ctx.passMiss !== null && ctx.passMiss <= goal.missKm * 1000
     return { pass, met: pass && ctx.passDone === true }
@@ -180,6 +189,11 @@ export type FailReason =
   | 'crash-landing'
   | 'stopped-high'
   | 'off-pad'
+  | 'missed-soi'
+  | 'no-capture'
+  | 'too-low'
+  | 'wide-pass'
+  | 'weak-flyby'
 
 export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   impact: { title: 'Vehicle lost on impact', text: 'The vehicle hit the ground.' },
@@ -251,6 +265,26 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'Down off the pad',
     text: 'The booster stood up on its legs, but outside the pad. The boostback aims where it will come down, the grid fins walk that point onto the pad on the way down, and the landing burn tilts to take out the last of the miss: lit too low, it has no time to.',
   },
+  'missed-soi': {
+    title: 'Missed the sphere of influence',
+    text: 'The probe never came within the target’s sphere of influence. The burn sets where the far side of the orbit goes and when it gets there; the target has to be at that point at that time.',
+  },
+  'no-capture': {
+    title: 'Not captured',
+    text: 'The probe passed periapsis still faster than escape speed and left. A capture burn has to take the hyperbola’s excess away at periapsis: Δv = √(v∞² + 2μ/rₚ) − √(μ(2/rₚ − 2/(rₚ + rₐ))). Deeper periapsis, less Δv.',
+  },
+  'too-low': {
+    title: 'Too low past the planet',
+    text: 'The pass went below the floor and into the air. The turn grows as rₚ shrinks, δ = 2 asin(1 / (1 + rₚv∞²/μ)), but only down to the top of the atmosphere.',
+  },
+  'wide-pass': {
+    title: 'Pass too wide',
+    text: 'The probe went past the planet outside the periapsis band. The miss distance b of the approach sets it: rₚ = (μ/v∞²)(√(1 + (b v∞²/μ)²) − 1). A correction across the velocity moves b.',
+  },
+  'weak-flyby': {
+    title: 'Flyby too weak',
+    text: 'The probe left the planet with its perihelion above the goal. A wider pass turns v∞ less. Fly closer: smaller rₚ, bigger δ, a bigger change of the orbit around the Sun.',
+  },
   losses: {
     title: 'Losses over the limit',
     text: 'Gravity, drag and steering losses passed the level limit. Climb out of the thick air sooner, and turn with the velocity, not across it.',
@@ -282,6 +316,8 @@ export interface PrecisionInput {
   entry?: { peakG: number; heatLoadPct: number; canopyG: number; splashMs: number | null; missKm: number | null } | null
   /** Landing read-outs (null: not a landing level; each null until down). */
   landing?: { missM: number | null; landingFuelKg: number | null; touchdownMs: number | null } | null
+  /** Voyage read-outs (null: not a voyage): Δv spent (m/s), departure C3 over the window's least (%), perihelion after a flyby (AU). */
+  voyage?: { dvSpent: number; c3OverMinPct: number | null; perihelionAu: number | null } | null
 }
 
 export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
@@ -322,6 +358,12 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
       return x.landing?.landingFuelKg ?? Infinity
     case 'touchdownMs':
       return x.landing?.touchdownMs ?? Infinity
+    case 'dvSpentKmS':
+      return x.voyage ? x.voyage.dvSpent / 1000 : Infinity
+    case 'c3OverMinPct':
+      return x.voyage?.c3OverMinPct ?? Infinity
+    case 'perihelionAu':
+      return x.voyage?.perihelionAu ?? Infinity
   }
 }
 

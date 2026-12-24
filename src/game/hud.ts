@@ -3,6 +3,7 @@
  * Numbers are SI unless the name says otherwise; formatting is the UI's job.
  */
 import { ispAt, pressureRatio } from '@/sim/atmosphere'
+import { BODIES } from '@/sim/bodies'
 import type { AutopilotSettings } from '@/sim/autopilot'
 import { BOOSTER, type BoosterBurn } from '@/sim/booster'
 import { missToPad, type BoosterPhase } from '@/sim/boosterGuidance'
@@ -503,8 +504,12 @@ function planHud(session: FlightSession): PlanHud | null {
             : burn.at.u === Math.PI
               ? 'at the descending node'
               : `at u = ${(burn.at.u / DEG).toFixed(0)}°`
-          : `at T+${Math.round(burn.at.t)} s`
-  const at = burn.stage === 'kick' ? `${where} · kick motor` : where
+          : burn.at.kind === 'soi'
+            ? `inside ${BODIES[burn.at.body].name}'s SOI`
+            : `at T+${Math.round(burn.at.t)} s`
+  const what = burn.cut.kind === 'aim' ? ' · aim periapsis' : burn.cut.kind === 'lambert' ? ' · Lambert arc' : burn.cut.kind === 'c3' ? ' · to C3' : ''
+  const engine = burn.stage === 'kick' ? ' · kick motor' : burn.stage === 'sat' ? ' · probe engine' : session.sim.departure && session.sim.state.stages.kick.attached ? ' · departure stage' : ''
+  const at = `${where}${what}${engine}`
   return {
     index: mem.burnIndex,
     total: ap.plan.length,

@@ -19,7 +19,8 @@ export interface LambertSolution {
 }
 
 const Z_MAX = 4 * Math.PI * Math.PI * (1 - 1e-9)
-const Z_MIN = -4e5
+/** Hyperbolic end of the search: deeper than this the Stumpff functions lose all precision (cosh √−z overwhelms). */
+const Z_MIN = -2000
 
 /**
  * The single-revolution transfer from r1 to r2 taking tof seconds, moving
@@ -41,9 +42,10 @@ export function lambertUV(r1: Readonly<Vec3>, r2: Readonly<Vec3>, tof: number, m
   const y = (z: number) => R1 + R2 + (A * (z * stumpffS(z) - 1)) / Math.sqrt(stumpffC(z))
   const time = (z: number) => {
     const yz = y(z)
-    if (yz < 0) return -Infinity
+    if (!(yz >= 0)) return -Infinity
     const C = stumpffC(z)
-    return (Math.pow(yz / C, 1.5) * stumpffS(z) + A * Math.sqrt(yz)) / sm
+    const t = (Math.pow(yz / C, 1.5) * stumpffS(z) + A * Math.sqrt(yz)) / sm
+    return Number.isNaN(t) ? -Infinity : t
   }
   let lo = Z_MIN
   let hi = Z_MAX
@@ -59,6 +61,17 @@ export function lambertUV(r1: Readonly<Vec3>, r2: Readonly<Vec3>, tof: number, m
       }
       lo = b
     }
+  }
+  // The long way round (A < 0): y turns negative just short of z = 4π² (the time of flight has
+  // already grown without bound there); the search stops where it does.
+  if (A < 0 && !(y(hi) >= 0)) {
+    let a = lo, b = hi
+    for (let i = 0; i < 200; i++) {
+      const m = 0.5 * (a + b)
+      if (y(m) >= 0) a = m
+      else b = m
+    }
+    hi = a
   }
   if (time(lo) > tof || time(hi) < tof) return null
   let z = 0

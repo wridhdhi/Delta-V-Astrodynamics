@@ -67,7 +67,7 @@ export const ENGINES: Record<EngineId, EngineSpec> = {
 /** Order for the Parts list (by vacuum Isp). */
 export const ENGINE_ORDER: EngineId[] = ['solid', 'akm', 'kerolox', 'keroloxVac', 'hydrolox', 'nuclear', 'ion', 'fusion']
 
-export type PayloadId = 'relay1' | 'capsule'
+export type PayloadId = 'relay1' | 'capsule' | 'probe'
 
 export interface PayloadSpec {
   id: PayloadId
@@ -79,6 +79,8 @@ export const PAYLOADS: Record<PayloadId, PayloadSpec> = {
   relay1: { id: 'relay1', name: 'Relay-1', mass: 1_800 },
   /** The Wren crew capsule (Act IV): blunt body, ablative heat shield, drogue and main parachutes. */
   capsule: { id: 'capsule', name: 'Wren', mass: 3_500 },
+  /** The Pathfinder deep-space probe (Act VI): its own solar arrays, xenon tank and Hall thruster mount. */
+  probe: { id: 'probe', name: 'Pathfinder', mass: 1_500 },
 }
 
 /** Fixed hardware per stage slot. Tank capacity is fixed; the slider sets the fill. */
@@ -92,6 +94,10 @@ export const SLOTS = {
   sat: { thrusters: 4, capacity: 150 },
   /** Retro pack on the capsule's heat shield (in the kick motor's place): motors, case, the most propellant it holds. */
   retro: { motors: 3, caseDry: 60, capacity: 500 },
+  /** Departure stage under the probe (Act VI): one liquid engine (hydrolox or nuclear thermal) that relights; tank structure, the most propellant it holds. */
+  departure: { tankDry: 1_400, capacity: 9_000, diameter: 3.7 },
+  /** The probe's Hall thruster on its xenon tank (part of the probe's dry mass): one thruster, the most xenon it holds. */
+  ion: { thrusters: 1, capacity: 300 },
   fairing: { mass: 1_200 },
 } as const
 

@@ -1026,6 +1026,8 @@ export class Simulation {
     const cfg = this.patched!
     dt = Math.min(dt, this.timeToAir() - 1)
     if (!(dt > 0)) return false
+    // An engine just shut down (a low-thrust burn cut between frames): its cut-off is marked here.
+    this.trackBurnEdges()
     const r = vec3(), v = vec3()
     const moveDebris = (h: number) => {
       for (const d of s.debris) {

@@ -27,6 +27,33 @@ export function stumpffS(z: number): number {
   return 1 / 6 - z / 120 + (z * z) / 5040
 }
 
+/** √μ·t as a function of the universal anomaly χ (monotonic in χ). */
+function chiTime(x: number, r0: number, rv: number, alpha: number, sm: number): number {
+  const z = alpha * x * x
+  return x * x * x * stumpffS(z) + (rv / sm) * x * x * stumpffC(z) + r0 * x * (1 - z * stumpffS(z))
+}
+
+/** χ for time t by bracketing and bisection: the fallback when Newton fails. Null if no bracket. */
+function bisectChi(r0: number, rv: number, alpha: number, sm: number, t: number): number | null {
+  const goal = sm * t
+  const sgn = Math.sign(t)
+  let lo = 0
+  let hi = sgn * Math.max(1, Math.abs(goal) / r0)
+  for (let i = 0; i < 200 && sgn * (chiTime(hi, r0, rv, alpha, sm) - goal) < 0; i++) {
+    lo = hi
+    hi *= 2
+  }
+  if (!(sgn * (chiTime(hi, r0, rv, alpha, sm) - goal) >= 0)) return null
+  for (let i = 0; i < 200; i++) {
+    const mid = 0.5 * (lo + hi)
+    if (mid === lo || mid === hi) break
+    if (sgn * (chiTime(mid, r0, rv, alpha, sm) - goal) < 0) lo = mid
+    else hi = mid
+  }
+  const x = 0.5 * (lo + hi)
+  return Number.isFinite(x) ? x : null
+}
+
 /**
  * The state dt seconds on (dt may be negative) along the conic through
  * (r, v), by universal variables (Vallado, Algorithm 8). Writes rOut, vOut
@@ -66,6 +93,7 @@ export function propagateConic(r: Readonly<Vec3>, v: Readonly<Vec3>, dt: number,
   let ok = false
   let rn = r0
   let c = 0, s = 0
+  let lastDx = Infinity
   for (let i = 0; i < 200; i++) {
     const z = alpha * x * x
     c = stumpffC(z)
@@ -74,12 +102,21 @@ export function propagateConic(r: Readonly<Vec3>, v: Readonly<Vec3>, dt: number,
     const f = sm * t - x * x * x * s - (rv / sm) * x * x * c - r0 * x * (1 - z * s)
     const dx = f / rn
     x += dx
+    lastDx = Math.abs(dx)
     if (Math.abs(dx) <= 1e-12 * Math.max(1, Math.abs(x))) {
       ok = true
       break
     }
   }
-  if (!ok || !Number.isFinite(x)) return false
+  // Newton can cycle in the last bits of a double (a near-radial hyperbola): a step that small is converged.
+  if (!ok && lastDx <= 1e-9 * Math.max(1, Math.abs(x))) ok = true
+  // Newton can also wander off from a poor first guess (a near-radial hyperbola): bisect instead,
+  // since time grows monotonically with χ (dt/dχ = r/√μ > 0).
+  if (!ok || !Number.isFinite(x)) {
+    const chi = bisectChi(r0, rv, alpha, sm, t)
+    if (chi === null) return false
+    x = chi
+  }
   const z = alpha * x * x
   c = stumpffC(z)
   s = stumpffS(z)
@@ -160,7 +197,28 @@ export function timeToRadius(r: Readonly<Vec3>, v: Readonly<Vec3>, mu: number, r
     return dt
   }
   const dt = t1 - t0
-  return dt > 0 ? dt : Infinity
+  if (Number.isFinite(dt)) return dt > 0 ? dt : Infinity
+  // A nearly radial fall (e → 1, h → 0): the anomaly formulas lose their precision. Step in along
+  // the conic instead, each step the distance left over the fastest speed on the way (never past it).
+  if (!inbound || c.rv >= 0) return Infinity
+  return radialFallTime(r, v, mu, rTarget)
+}
+
+function radialFallTime(r0: Readonly<Vec3>, v0: Readonly<Vec3>, mu: number, rTarget: number): number {
+  const r: Vec3 = [r0[0], r0[1], r0[2]], v: Vec3 = [v0[0], v0[1], v0[2]]
+  const rn: Vec3 = [0, 0, 0], vn: Vec3 = [0, 0, 0]
+  let t = 0
+  for (let i = 0; i < 400; i++) {
+    const d = len3(r) - rTarget
+    if (d <= 1) return t
+    const vMax = Math.sqrt(dot3(v, v) + 2 * mu * (1 / rTarget - 1 / len3(r)))
+    const h = Math.max(1e-3, d / vMax)
+    if (!propagateConic(r, v, h, mu, rn, vn)) return t
+    r[0] = rn[0]; r[1] = rn[1]; r[2] = rn[2]
+    v[0] = vn[0]; v[1] = vn[1]; v[2] = vn[2]
+    t += h
+  }
+  return t
 }
 
 /** Hyperbolic excess speed v∞ = √(2ε), m/s (0 when bound). */

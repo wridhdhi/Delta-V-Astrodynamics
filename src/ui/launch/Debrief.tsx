@@ -212,6 +212,12 @@ function precisionText(p: PrecisionResult): string {
       return Number.isFinite(p.value) ? `${Math.round(p.value).toLocaleString('en-US')} kg in the landing burn` : '—'
     case 'touchdownMs':
       return Number.isFinite(p.value) ? `${p.value.toFixed(2)} m/s at touchdown` : 'not down'
+    case 'dvSpentKmS':
+      return Number.isFinite(p.value) ? `${p.value.toFixed(3)} km/s spent` : '—'
+    case 'c3OverMinPct':
+      return Number.isFinite(p.value) ? `${p.value.toFixed(1)}% over the least C3` : '—'
+    case 'perihelionAu':
+      return Number.isFinite(p.value) ? `perihelion ${p.value.toFixed(3)} AU` : 'not out yet'
   }
 }
 

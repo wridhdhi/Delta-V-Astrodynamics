@@ -6,6 +6,7 @@
  * Pure functions; Simulation calls them each step and on rails.
  */
 import { BODIES, bodyState, type BodyId } from './bodies'
+import { propagateConic } from './conics'
 import { len3, type Vec3 } from './vec3'
 
 export interface PatchedOptions {
@@ -58,4 +59,51 @@ export function shiftFrame(from: BodyId, to: BodyId, t: number, r: Vec3, v: Vec3
     r[i] = r[i]! + s.r[i]!
     v[i] = v[i]! + s.v[i]!
   }
+}
+
+/** Where a coast predicted by `coastToTransition` ends. */
+export interface PatchedLeg {
+  /** Absolute time at the end, s past J2000. */
+  t: number
+  /** State at the end, about `body` (the new body after a switch). */
+  r: Vec3
+  v: Vec3
+  body: BodyId
+  /** The body it switched into, or null when the coast reached `until` first. */
+  to: BodyId | null
+}
+
+/**
+ * Predict a coast on patched conics (no engine): along the conic about
+ * `central` from absolute time t until the first sphere-of-influence
+ * crossing (found to half a second; the state is then re-expressed about
+ * the new body) or until absolute time `until`. The planners use it to aim
+ * burns on the same model the flight flies.
+ */
+export function coastToTransition(central: BodyId, r0: Readonly<Vec3>, v0: Readonly<Vec3>, t0: number, until: number, bodies: readonly BodyId[]): PatchedLeg | null {
+  const mu = BODIES[central].mu
+  const r: Vec3 = [r0[0], r0[1], r0[2]], v: Vec3 = [v0[0], v0[1], v0[2]]
+  const rn: Vec3 = [0, 0, 0], vn: Vec3 = [0, 0, 0]
+  let t = t0
+  for (let guard = 0; t < until && guard < 20_000; guard++) {
+    const h = Math.min(until - t, soiSafeStep(central, r, v, t, bodies, 30))
+    if (!propagateConic(r, v, h, mu, rn, vn)) return null
+    const to = soiTransition(central, rn, t + h, bodies)
+    if (to) {
+      let lo = 0, hi = h
+      while (hi - lo > 0.5) {
+        const mid = 0.5 * (lo + hi)
+        propagateConic(r, v, mid, mu, rn, vn)
+        if (soiTransition(central, rn, t + mid, bodies)) hi = mid
+        else lo = mid
+      }
+      propagateConic(r, v, hi, mu, rn, vn)
+      shiftFrame(central, to, t + hi, rn, vn)
+      return { t: t + hi, r: rn, v: vn, body: to, to }
+    }
+    r[0] = rn[0]; r[1] = rn[1]; r[2] = rn[2]
+    v[0] = vn[0]; v[1] = vn[1]; v[2] = vn[2]
+    t += h
+  }
+  return { t, r, v, body: central, to: null }
 }

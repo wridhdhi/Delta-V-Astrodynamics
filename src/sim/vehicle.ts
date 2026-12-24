@@ -26,7 +26,7 @@ export interface VehicleConfig {
   /** Apogee kick motor on top of Stage 2 (Act III on), with its propellant load 0..1; absent: none. */
   kick?: { fuelFraction: number }
   /** The satellite's own hydrazine thrusters (Act III on), with their propellant load 0..1; absent: none. */
-  sat?: { fuelFraction: number }
+  sat?: { fuelFraction: number; engineId?: 'hydrazine' | 'ion' }
   /**
    * Retro pack on the capsule's heat shield (Act IV), with its propellant load 0..1. It flies in the
    * kick motor's place (stage id 'kick'): a level fits one or the other.
@@ -34,6 +34,11 @@ export interface VehicleConfig {
   retro?: { fuelFraction: number }
   /** Landing legs and grid fins on Stage 1 (Act IV · 4.4): it flies home and lands. Their mass rides on Stage 1. */
   legs?: boolean
+  /**
+   * Departure stage under the probe (Act VI): one liquid engine that relights, with its propellant
+   * load 0..1. It flies in the kick motor's place (stage id 'kick'); a level fits one or the other.
+   */
+  departure?: { engineId: 'hydrolox' | 'nuclear'; fuelFraction: number }
 }
 
 export const DEFAULT_VEHICLE: VehicleConfig = {
@@ -119,7 +124,10 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
         ? makeStage('boosters', ENGINES.solid, n, SLOTS.booster.casingDry * n,
             SLOTS.booster.fuel * n, SLOTS.booster.fuel * n, n * CD * discArea(SLOTS.booster.diameter))
         : null,
-    kick: config.retro
+    kick: config.departure
+      ? makeStage('kick', ENGINES[config.departure.engineId], 1, SLOTS.departure.tankDry,
+          SLOTS.departure.capacity * clamp01(config.departure.fuelFraction), SLOTS.departure.capacity, 0)
+      : config.retro
       ? makeStage('kick', ENGINES.retro, SLOTS.retro.motors, SLOTS.retro.caseDry,
           SLOTS.retro.capacity * clamp01(config.retro.fuelFraction), SLOTS.retro.capacity, 0)
       : config.kick
@@ -127,7 +135,9 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
           SLOTS.kick.capacity * clamp01(config.kick.fuelFraction), SLOTS.kick.capacity, 0)
       : null,
     sat: config.sat
-      ? makeStage('sat', ENGINES.hydrazine, SLOTS.sat.thrusters, 0, SLOTS.sat.capacity * clamp01(config.sat.fuelFraction), SLOTS.sat.capacity, 0)
+      ? config.sat.engineId === 'ion'
+        ? makeStage('sat', ENGINES.ion, SLOTS.ion.thrusters, 0, SLOTS.ion.capacity * clamp01(config.sat.fuelFraction), SLOTS.ion.capacity, 0)
+        : makeStage('sat', ENGINES.hydrazine, SLOTS.sat.thrusters, 0, SLOTS.sat.capacity * clamp01(config.sat.fuelFraction), SLOTS.sat.capacity, 0)
       : null,
   }
 }
