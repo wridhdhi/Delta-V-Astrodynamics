@@ -21,7 +21,11 @@
  * Losses are integrated against the velocity relative to the rotating air, so
  * ideal Δv ≈ v_orbit − spin + gravity + drag + steering.
  */
-import { density, dynamicPressure, ispAt, pressureRatio } from './atmosphere'
+import { ispAt } from './atmosphere'
+import { airTop, BODIES, EARTH_ATMOSPHERE, type AtmosphereModel, type Body, type BodyId } from './bodies'
+import { propagateConic, timeToRadius } from './conics'
+import { shiftFrame, soiSafeStep, soiTransition, type PatchedOptions } from './patched'
+import type { Perturbation } from './perturbations'
 import {
   CAPSULE,
   CHUTES,
@@ -36,19 +40,18 @@ import {
 import { BOOSTER, BOOSTER_CDA, type BoosterBurn } from './booster'
 import { ENTRY_INTERFACE } from './entry'
 import {
-  ATMOSPHERE_TOP,
   DEG,
   DT,
   G0,
   MAX_WARP_ATMOSPHERE,
   MAX_WARP_COAST,
+  MAX_WARP_LOW_THRUST,
   MAX_WARP_VACUUM,
-  MU,
-  OMEGA_EARTH,
+  MAX_WARP_VOYAGE,
   PAD_LATITUDE_DEG,
-  R_EARTH,
 } from './constants'
 import { RK4 } from './integrator'
+import { LOW_THRUST_ACCEL, lowThrustStep, stepPointMass } from './lowThrust'
 import { boosterAnglesFor, LAYOUT, liquidHeight, liquidRange, TANK_IDS, tankLength, type TankId } from './layout'
 import { circularSpeed, elementsFromState, launchAzimuth, propagateKepler, timeOfFlight, type OrbitElements } from './orbit'
 import { CD } from './parts'
@@ -99,6 +102,10 @@ export interface SimOptions {
   env?: Partial<Environment>
   /** Perfectly true, evenly burning strap-on boosters (textbook checks only). */
   idealBoosters?: boolean
+  /** Central body at the start (default the Earth): μ, radius, spin and air come from it (sim/bodies.ts). */
+  body?: BodyId
+  /** Patched conics (Act VI): the epoch and the bodies whose spheres of influence the flight may cross. */
+  patched?: PatchedOptions
 }
 
 export interface StageState {
@@ -150,6 +157,13 @@ export type SimEventType =
   | 'breakup'
   | 'abort'
   | 'ullage'
+  /** Patched conics (Act VI): into a body's sphere of influence, out of one (`body` says which), closest approach in one. */
+  | 'soi-enter'
+  | 'soi-exit'
+  | 'periapsis'
+  /** A departure stage (liquid, in the kick slot) starts and ends a burn; it can relight. */
+  | 'departure-ignition'
+  | 'departure-cutoff'
 
 export interface SimEvent {
   type: SimEventType
@@ -173,6 +187,8 @@ export interface SimEvent {
   heatFlux?: number
   gammaDeg?: number
   mach?: number
+  /** Patched conics: the body whose sphere of influence was entered or left, or passed closest to. */
+  body?: BodyId
 }
 
 export type DebrisKind = 'booster' | 's1' | 's2' | 'kick' | 'fairing' | 'payload'
@@ -250,6 +266,8 @@ export interface LiquidState {
 
 export interface SimState {
   t: number
+  /** The central body: r and v are relative to its centre (patched conics switch it at sphere-of-influence crossings). */
+  body: BodyId
   liftoffT: number | null
   r: Vec3
   v: Vec3
@@ -512,18 +530,33 @@ export class Simulation {
   private readonly h2 = vec3()
   private readonly h3 = vec3()
 
+  /**
+   * Extra accelerations added in the equations of motion (J₂, third bodies,
+   * sails …), each evaluated at every RK4 stage. While any is active and not
+   * railsSafe, the sim stays off rails (see sim/perturbations.ts).
+   */
+  perturbations: Perturbation[] = []
+  /** Patched conics: the epoch and the bodies in play (null: one body, the start one, for the whole flight). */
+  readonly patched: PatchedOptions | null
+  private readonly pertAcc = vec3()
+  private readonly pertR = vec3()
+  private readonly pertV = vec3()
+
   constructor(spec: VehicleSpec, opts: SimOptions = {}) {
     this.spec = spec
     this.opts = opts
     this.inclination = (opts.inclinationDeg ?? 51.6) * DEG
     this.padLatitude = (opts.padLatitudeDeg ?? PAD_LATITUDE_DEG) * DEG
-    this.env = { mu: MU, rotationRate: OMEGA_EARTH, atmosphere: true, ...opts.env }
+    const b = BODIES[opts.body ?? 'earth']
+    this.env = { mu: b.mu, rotationRate: b.rotationRate, atmosphere: b.atmosphere !== null, ...opts.env }
+    this.patched = opts.patched ?? null
     this.idealBoosters = opts.idealBoosters ?? false
     this.launchHeading = plannedLaunchHeading(
       this.inclination,
       this.padLatitude,
-      R_EARTH + (opts.targetAltitude ?? 200_000),
+      b.radius + (opts.targetAltitude ?? 200_000),
       this.env,
+      b.radius,
     )
     this.state = this.initialState()
     this.mp = this.massProps()
@@ -539,6 +572,7 @@ export class Simulation {
     }
     const s: SimState = {
       t: 0,
+      body: this.opts.body ?? 'earth',
       liftoffT: null,
       r: vec3(),
       v: vec3(),
@@ -692,6 +726,8 @@ export class Simulation {
   /** Continue from a snapshot (of a sim built with the same vehicle and options). */
   restore(state: SimState) {
     this.state = structuredClone(state)
+    // A snapshot taken about another body (patched conics): its gravity, spin and air come with it.
+    if (this.patched) this.applyBody()
     this.mp = this.massProps()
     this.state.cg = this.mp.cg
   }
@@ -736,7 +772,40 @@ export class Simulation {
   }
 
   get altitude(): number {
-    return len3(this.state.r) - R_EARTH
+    return len3(this.state.r) - this.radius
+  }
+
+  /** The central body now (r and v are relative to its centre). */
+  get body(): Body {
+    return BODIES[this.state.body]
+  }
+
+  /** Radius of the central body, m (altitudes are measured from it). */
+  get radius(): number {
+    return BODIES[this.state.body].radius
+  }
+
+  /** Top of the central body's air, m (0 without air). */
+  get airTop(): number {
+    return airTop(BODIES[this.state.body])
+  }
+
+  /** The central body's air model (read only where env.atmosphere is on). */
+  private get air(): AtmosphereModel {
+    return BODIES[this.state.body].atmosphere ?? EARTH_ATMOSPHERE
+  }
+
+  /** Epoch of sim time 0, s past J2000 (0 without patched conics). */
+  get epoch(): number {
+    return this.patched?.epoch ?? 0
+  }
+
+  /** The central body's gravity, spin and air into env (after a sphere-of-influence switch). */
+  private applyBody() {
+    const b = this.body
+    this.env.mu = b.mu
+    this.env.rotationRate = b.rotationRate
+    this.env.atmosphere = b.atmosphere !== null
   }
 
   get met(): number {
@@ -759,7 +828,8 @@ export class Simulation {
 
   dynamicPressure(): number {
     if (!this.env.atmosphere) return 0
-    return dynamicPressure(this.altitude, len3(this.relativeVelocity(this.t1)))
+    const v = len3(this.relativeVelocity(this.t1))
+    return 0.5 * this.air.density(this.altitude) * v * v
   }
 
   /**
@@ -772,7 +842,7 @@ export class Simulation {
   }
 
   elements(): OrbitElements {
-    return elementsFromState(this.state.r, this.state.v, this.env.mu)
+    return elementsFromState(this.state.r, this.state.v, this.env.mu, this.radius)
   }
 
   /** Rocket axis (body +y) in the inertial frame. */
@@ -821,7 +891,7 @@ export class Simulation {
 
   /** Current thrust, N, at the current altitude and throttle. */
   thrust(): number {
-    const pr = this.env.atmosphere ? pressureRatio(this.altitude) : 0
+    const pr = this.env.atmosphere ? this.air.pressureRatio(this.altitude) : 0
     let T = 0
     for (const id of STAGE_IDS) {
       if (!this.isBurning(id)) continue
@@ -847,7 +917,9 @@ export class Simulation {
   maxWarp(): number {
     // A capsule is one blunt body flying trimmed: no slender-rocket dynamics to resolve in the air.
     // So is the booster coming home, held tail first by its grid fins.
-    if (this.altitude < ATMOSPHERE_TOP) return this.capsuleMode() || this.boosterMode() ? MAX_WARP_VACUUM : MAX_WARP_ATMOSPHERE
+    if (this.altitude < this.airTop) return this.capsuleMode() || this.boosterMode() ? MAX_WARP_VACUUM : MAX_WARP_ATMOSPHERE
+    // Between bodies: months of coasting on rails; a low-thrust burn integrated under warp.
+    if (this.patched) return this.canBurnOnRails() ? MAX_WARP_LOW_THRUST : this.canCoastOnRails() ? MAX_WARP_VOYAGE : MAX_WARP_VACUUM
     return this.canCoastOnRails() ? MAX_WARP_COAST : MAX_WARP_VACUUM
   }
 
@@ -867,8 +939,10 @@ export class Simulation {
    * the air (Kepler); 0 when already in it, Infinity when it never gets there.
    */
   timeToAir(): number {
-    const rA = R_EARTH + ATMOSPHERE_TOP
+    const rA = this.radius + this.airTop
     if (len3(this.state.r) <= rA) return 0
+    // Patched conics: on any conic, an approach included.
+    if (this.patched) return timeToRadius(this.state.r, this.state.v, this.env.mu, rA, true)
     const el = this.elements()
     if (!(el.e < 1) || el.rp >= rA || el.e < 1e-9) return Infinity
     const p = el.a * (1 - el.e * el.e)
@@ -887,14 +961,18 @@ export class Simulation {
     const s = this.state
     if (s.landed || s.crashed || s.aborted || s.ullage) return false
     if (STAGE_IDS.some((id) => this.isBurning(id))) return false
+    // The rails know only the central body's pull: a perturbation that matters keeps the sim stepped.
+    if (this.perturbations.some((p) => !p.railsSafe)) return false
+    // Patched conics: any conic (an escape, an approach) rides the rails, stopping short of the air or the ground.
+    if (this.patched) return this.elements().peAlt > this.airTop || this.timeToAir() > 1
     // A capsule coming down rides the rails as far as the top of the air (coastOnRails stops there),
     // and so do pieces still above the air with it (its spent retro pack).
     const capsule = this.capsuleMode() && !s.capsule.splashed
-    const above = (r: Readonly<Vec3>) => len3(r) - R_EARTH > ATMOSPHERE_TOP + RAILS_AIR_MARGIN
+    const above = (r: Readonly<Vec3>) => len3(r) - this.radius > this.airTop + RAILS_AIR_MARGIN
     if (s.debris.some((d) => !d.landed && !this.debrisOnOrbit(d) && !(capsule && above(d.r)))) return false
     const el = this.elements()
     if (!(el.e < 1)) return false
-    return el.peAlt > ATMOSPHERE_TOP || (capsule && above(s.r) && this.timeToAir() > 1)
+    return el.peAlt > this.airTop || (capsule && above(s.r) && this.timeToAir() > 1)
   }
 
   /**
@@ -904,7 +982,9 @@ export class Simulation {
    * nothing when it may not (see canCoastOnRails).
    */
   coastOnRails(dt: number): boolean {
+    if (this.patched && dt > 0 && this.canBurnOnRails()) return this.burnOnRails(dt)
     if (!(dt > 0) || !this.canCoastOnRails()) return false
+    if (this.patched) return this.coastPatched(dt)
     const s = this.state
     // Never into the air on rails: stop just above it (stepped flight takes over).
     dt = Math.min(dt, this.timeToAir() - 1)
@@ -930,10 +1010,203 @@ export class Simulation {
     return true
   }
 
+  // -------------------------------------------------------------------------
+  // Patched conics (Act VI)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Rails with patched conics: along the conic about the central body in
+   * sub-steps short enough not to jump a sphere-of-influence boundary; a
+   * crossing is found to half a second and the frame switches there (the
+   * coast stops at it). A hyperbolic pass stops at its periapsis (the
+   * 'periapsis' event). Debris rides its own conic.
+   */
+  private coastPatched(dt: number): boolean {
+    const s = this.state
+    const cfg = this.patched!
+    dt = Math.min(dt, this.timeToAir() - 1)
+    if (!(dt > 0)) return false
+    const r = vec3(), v = vec3()
+    const moveDebris = (h: number) => {
+      for (const d of s.debris) {
+        if (d.landed) continue
+        const dr = vec3(), dv = vec3()
+        if (propagateConic(d.r, d.v, h, this.env.mu, dr, dv)) {
+          d.r = dr
+          d.v = dv
+        }
+      }
+    }
+    let left = dt
+    for (let guard = 0; left > 1e-6 && guard < 10_000; guard++) {
+      let h = Math.min(left, soiSafeStep(s.body, s.r, s.v, this.epoch + s.t, cfg.bodies))
+      // A hyperbolic pass: stop just past periapsis (moving out again, so it is not met twice).
+      const tp = this.hyperbolicTimeToPeriapsis()
+      const atPe = tp >= 0 && tp + 0.01 <= h
+      if (atPe) h = tp + 0.01
+      if (!propagateConic(s.r, s.v, h, this.env.mu, r, v)) return guard > 0
+      const to = soiTransition(s.body, r, this.epoch + s.t + h, cfg.bodies)
+      if (to) {
+        let lo = 0, hi = h
+        while (hi - lo > 0.5) {
+          const mid = 0.5 * (lo + hi)
+          propagateConic(s.r, s.v, mid, this.env.mu, r, v)
+          if (soiTransition(s.body, r, this.epoch + s.t + mid, cfg.bodies)) hi = mid
+          else lo = mid
+        }
+        propagateConic(s.r, s.v, hi, this.env.mu, r, v)
+        moveDebris(hi)
+        s.r = [r[0], r[1], r[2]]
+        s.v = [v[0], v[1], v[2]]
+        s.t += hi
+        this.switchBody(to)
+        break
+      }
+      moveDebris(h)
+      s.r = [r[0], r[1], r[2]]
+      s.v = [v[0], v[1], v[2]]
+      s.t += h
+      left -= h
+      if (atPe) {
+        this.emit('periapsis', { body: s.body })
+        break
+      }
+    }
+    if (s.sas || s.guided) {
+      this.targetQuat(s.q)
+      s.w = vec3()
+    }
+    this.measureAttitude()
+    return true
+  }
+
+  /** Seconds to periapsis on a hyperbolic approach (−1 when not on one). */
+  private hyperbolicTimeToPeriapsis(): number {
+    const s = this.state
+    if (dot3(s.r, s.v) >= 0) return -1
+    const el = this.elements()
+    return el.e > 1 && Number.isFinite(el.timeToPe) ? el.timeToPe : -1
+  }
+
+  /** Into the sphere of influence the vehicle is now in, if it has crossed one (each step). */
+  private checkSoi() {
+    const s = this.state
+    const to = soiTransition(s.body, s.r, this.epoch + s.t, this.patched!.bodies)
+    if (to) this.switchBody(to)
+  }
+
+  /**
+   * Change the central body: the state re-expressed about the new one (its
+   * gravity, spin and air from here on). Pieces left behind are no longer
+   * tracked.
+   */
+  private switchBody(to: BodyId) {
+    const s = this.state
+    const from = s.body
+    const r: Vec3 = [s.r[0], s.r[1], s.r[2]]
+    const v: Vec3 = [s.v[0], s.v[1], s.v[2]]
+    shiftFrame(from, to, this.epoch + s.t, r, v)
+    s.r = r
+    s.v = v
+    s.body = to
+    this.applyBody()
+    s.debris = []
+    const exit = BODIES[from].parent === to
+    this.emit(exit ? 'soi-exit' : 'soi-enter', { body: exit ? from : to })
+  }
+
+  /**
+   * Can a burn run under warp? Only the satellite's own engine burning, with
+   * a thrust of millinewtons per kilogram (an ion engine), above any air.
+   */
+  canBurnOnRails(): boolean {
+    if (!this.patched) return false
+    const s = this.state
+    if (s.landed || s.crashed || s.aborted || s.ullage) return false
+    if (!this.isBurning('sat') || STAGE_IDS.some((id) => id !== 'sat' && this.isBurning(id))) return false
+    if (this.altitude < this.airTop + RAILS_AIR_MARGIN) return false
+    if (this.perturbations.some((p) => !p.railsSafe)) return false
+    return this.thrust() / this.mass() < LOW_THRUST_ACCEL
+  }
+
+  /**
+   * A low-thrust burn under warp: the point mass under gravity and the
+   * thrust along the held attitude, stepped by RK4 with steps sized to the
+   * orbit (sim/lowThrust.ts). Propellant, the engines' Δv and the loss
+   * integrals are kept as in stepped flight.
+   */
+  private burnOnRails(dt: number): boolean {
+    const s = this.state
+    const spec = this.spec.sat
+    if (!spec) return false
+    this.trackBurnEdges()
+    if (s.sas || s.guided) {
+      this.targetQuat(s.q)
+      s.w = vec3()
+    }
+    const dir = this.axis(vec3())
+    const st = s.stages.sat
+    const mdot = spec.mdot * s.throttle
+    const F = mdot * G0 * spec.engine.ispVac
+    const cfg = this.patched!
+    const r: Vec3 = [s.r[0], s.r[1], s.r[2]]
+    const v: Vec3 = [s.v[0], s.v[1], s.v[2]]
+    let left = dt
+    for (let guard = 0; left > 1e-6 && st.fuel > 0 && guard < 100_000; guard++) {
+      let h = lowThrustStep(len3(r), len3(v), left)
+      h = Math.min(h, soiSafeStep(s.body, r, v, this.epoch + s.t, cfg.bodies))
+      if (mdot * h > st.fuel) h = st.fuel / mdot
+      const m0 = this.mass()
+      const up = normalize3(r, this.h1)
+      const vl = len3(v)
+      const sinG = vl > 1 ? dot3(v, up) / vl : 0
+      const g = this.env.mu / dot3(r, r)
+      const m1 = stepPointMass(r, v, m0, h, this.env.mu, F, dir, mdot)
+      st.fuel = Math.max(0, st.fuel - mdot * h)
+      s.dvSpent += spec.engine.ispVac * G0 * Math.log(m0 / m1)
+      s.losses.gravity += g * sinG * h
+      s.t += h
+      left -= h
+      s.r = [r[0], r[1], r[2]]
+      s.v = [v[0], v[1], v[2]]
+      const to = soiTransition(s.body, s.r, this.epoch + s.t, cfg.bodies)
+      if (to) {
+        this.switchBody(to)
+        break
+      }
+    }
+    this.trackBurnEdges()
+    this.measureAttitude()
+    return true
+  }
+
+  /**
+   * Drop the departure stage (Act VI): the spacecraft flies on alone, on its
+   * own thrusters if it has them.
+   */
+  dropDeparture(): boolean {
+    const s = this.state
+    const k = s.stages.kick
+    const spec = this.spec.kick
+    if (!this.departure || !spec || !k.attached || s.stages.s2.attached || this.isBurning('kick') || s.crashed) return false
+    k.attached = false
+    this.spawnDebris('kick', 0, spec.dryMass + k.fuel, k.fuel, this.spec.coreCdA * 0.4, this.axis(), -0.5, [0.02, 0.01, 0.03])
+    this.emit('stage-sep', { stage: 'kick' })
+    this.mp = this.massProps()
+    s.cg = this.mp.cg
+    return true
+  }
+
+  /** The kick slot holds a liquid departure stage (Act VI): it throttles, cuts off and relights. */
+  get departure(): boolean {
+    const k = this.spec.kick
+    return k !== null && !k.engine.solid
+  }
+
   /** A separated piece on an orbit that never touches the air: it coasts for ever. */
   private debrisOnOrbit(d: Debris): boolean {
     const el = elementsFromState(d.r, d.v, this.env.mu)
-    return el.e < 1 && el.peAlt > ATMOSPHERE_TOP
+    return el.e < 1 && el.peAlt > this.airTop
   }
 
   /** Principal moments of inertia (body x, y = roll, z), kg·m². */
@@ -951,9 +1224,9 @@ export class Simulation {
   padPosition(t: number, out: Vec3 = vec3()): Vec3 {
     const a = this.env.rotationRate * t
     const c = Math.cos(this.padLatitude)
-    out[0] = R_EARTH * c * Math.cos(a)
-    out[1] = R_EARTH * c * Math.sin(a)
-    out[2] = R_EARTH * Math.sin(this.padLatitude)
+    out[0] = this.radius * c * Math.cos(a)
+    out[1] = this.radius * c * Math.sin(a)
+    out[2] = this.radius * Math.sin(this.padLatitude)
     return out
   }
 
@@ -1077,6 +1350,8 @@ export class Simulation {
       return lit.length > 0
     }
     const last = lit[lit.length - 1]
+    // A departure stage's burns are marked as they start and stop (trackBurnEdges): it relights.
+    if (last === 'kick' && this.departure) return true
     if (last) this.emit(last === 'kick' ? (this.hasRetro ? 'retro-fire' : 'kick-ignition') : 'ignition', { stage: last })
     return lit.length > 0
   }
@@ -1103,6 +1378,11 @@ export class Simulation {
       if (k.attached && !k.ignited && k.fuel > 0) return this.ignite() ? 'ignite' : 'none'
       if (k.attached) return this.jettisonRetro() ? 'retro' : 'none'
       return this.deployChute() ?? 'none'
+    }
+    // A departure stage alone under the spacecraft (Act VI): light it, then drop it.
+    if (this.departure && s.stages.kick.attached && !s.stages.s2.attached && !s.stages.s1.attached) {
+      if (!s.stages.kick.ignited) return this.ignite() ? 'ignite' : 'none'
+      return this.dropDeparture() ? 'stage' : 'none'
     }
     const anyIgnited = STAGE_IDS.some((id) => s.stages[id].ignited)
     if (!anyIgnited) return this.ignite() ? 'ignite' : 'none'
@@ -1228,7 +1508,7 @@ export class Simulation {
   deployChute(): ChuteId | null {
     const s = this.state
     const c = s.capsule
-    if (!this.capsuleMode() || s.crashed || c.splashed || this.altitude >= ATMOSPHERE_TOP) return null
+    if (!this.capsuleMode() || s.crashed || c.splashed || this.altitude >= this.airTop) return null
     if (s.stages.kick.attached && !this.jettisonRetro()) return null
     const ch = c.chutes
     const id: ChuteId | null = ch.drogue.phase === 'stowed' && ch.mains.phase === 'stowed' ? 'drogue' : ch.mains.phase === 'stowed' ? 'mains' : null
@@ -1367,7 +1647,7 @@ export class Simulation {
     this.mp = this.massProps()
     s.cg = this.mp.cg
     const capsule = this.capsuleMode()
-    const capsuleInAir = capsule && this.altitude < ATMOSPHERE_TOP
+    const capsuleInAir = capsule && this.altitude < this.airTop
     const booster = this.boosterMode()
     this.boosterOn = booster
     if (capsule) this.updateCapsuleControls(dt, input, capsuleInAir)
@@ -1388,6 +1668,7 @@ export class Simulation {
     this.updateUllage()
 
     const m0 = this.mass()
+    const rv0 = this.patched ? dot3(s.r, s.v) : 0
     if (s.landed && !this.canLiftOff(m0)) {
       this.holdOnPad()
     } else {
@@ -1410,7 +1691,7 @@ export class Simulation {
 
     // Ground contact after liftoff: destroyed (a capsule slow enough splashes down, a booster
     // upright and slow enough on its legs stands).
-    if (!s.landed && len3(s.r) < R_EARTH) {
+    if (!s.landed && len3(s.r) < this.radius) {
       if (capsule && len3(this.relativeVelocity(this.t1)) <= CAPSULE.crashSpeed) this.splashdown()
       else if (!(booster && this.touchdown())) this.impact()
       this.trackBurnEdges()
@@ -1427,6 +1708,11 @@ export class Simulation {
     this.trackMaxQ()
     this.trackBurnEdges()
     this.stepDebris(dt)
+    if (this.patched) {
+      // Closest approach on a hyperbolic pass, then into whichever sphere of influence it is now in.
+      if (rv0 < 0 && dot3(s.r, s.v) >= 0 && this.elements().e > 1) this.emit('periapsis', { body: s.body })
+      this.checkSoi()
+    }
   }
 
   /** Move the SAS targets with the keys; without SAS the keys torque the vehicle directly. */
@@ -1467,8 +1753,8 @@ export class Simulation {
     const up = normalize3(s.r, this.t1)
     const vertical = T * dot3(this.axis(this.t2), up)
     const w = this.env.rotationRate
-    const rc = R_EARTH * Math.cos(this.padLatitude)
-    const weight = m * (this.env.mu / (R_EARTH * R_EARTH) - w * w * rc * Math.cos(this.padLatitude))
+    const rc = this.radius * Math.cos(this.padLatitude)
+    const weight = m * (this.env.mu / (this.radius * this.radius) - w * w * rc * Math.cos(this.padLatitude))
     return vertical > weight
   }
 
@@ -1503,7 +1789,7 @@ export class Simulation {
     this.rcs[0] = this.rcs[1] = this.rcs[2] = 0
     if (s.aborted || s.payloadDeployed) return
     // The capsule in the air: its offset centre of mass holds the trim, nothing to steer but the bank.
-    if (this.capsuleMode() && this.altitude < ATMOSPHERE_TOP) return
+    if (this.capsuleMode() && this.altitude < this.airTop) return
     // The booster turns at its flight computer's rate (after the step); thrust stays on the axis.
     if (this.boosterOn) return
 
@@ -1575,7 +1861,7 @@ export class Simulation {
 
   /** Thrust of the burning liquid engine(s) at this altitude, N. */
   private liquidThrust(): number {
-    const pr = this.env.atmosphere ? pressureRatio(this.altitude) : 0
+    const pr = this.env.atmosphere ? this.air.pressureRatio(this.altitude) : 0
     let T = 0
     for (const id of ['s1', 's2'] as const) {
       const mdot = this.burnMdot[id]
@@ -1603,7 +1889,7 @@ export class Simulation {
     tb[2] += sl[2]
     const bs = this.spec.boosters
     if (this.burnMdot.boosters > 0 && bs) {
-      const pr = this.env.atmosphere ? pressureRatio(this.altitude) : 0
+      const pr = this.env.atmosphere ? this.air.pressureRatio(this.altitude) : 0
       const T = this.burnMdot.boosters * G0 * ispAt(bs.engine.ispSl, bs.engine.ispVac, pr)
       this.boosterLoads(T, this.mp.cg, this.boosterF, this.boosterT)
       tb[0] += this.boosterT[0]
@@ -1814,14 +2100,14 @@ export class Simulation {
     Tq[0] = Tq[1] = Tq[2] = 0
     if (!this.env.atmosphere) return
     const x = y[RX]!, yy = y[RX + 1]!, z = y[RX + 2]!
-    const alt = Math.hypot(x, yy, z) - R_EARTH
-    if (alt >= ATMOSPHERE_TOP) return
+    const alt = Math.hypot(x, yy, z) - this.radius
+    if (alt >= this.airTop) return
     if (this.capsuleMode()) {
       // Blunt body trimmed by its offset CG: drag and banked lift through the CG (no torque), plus the canopies.
       capsuleForce(x, yy, z, y[VX]!, y[VX + 1]!, y[VX + 2]!, this.state.capsule.bank, this.chuteDrag, this.liftOn, this.env.rotationRate, F)
       return
     }
-    const rho = density(alt)
+    const rho = this.air.density(alt)
     const w = this.env.rotationRate
     const vrx = y[VX]! + w * yy, vry = y[VX + 1]! - w * x, vrz = y[VX + 2]!
     if (this.boosterOn) {
@@ -1945,7 +2231,7 @@ export class Simulation {
     }
   }
 
-  private readonly deriv = (_t: number, y: Float64Array, out: Float64Array): void => {
+  private readonly deriv = (t: number, y: Float64Array, out: Float64Array): void => {
     const s = this.state
     const mp = this.mp
     const x = y[RX]!, yy = y[RX + 1]!, z = y[RX + 2]!
@@ -1962,8 +2248,8 @@ export class Simulation {
     const wb: Vec3 = [y[WX]!, y[WX + 1]!, y[WX + 2]!]
 
     // Thrust (body frame): solids along the axis, liquids through the gimbal; plus ullage RCS.
-    const alt = r - R_EARTH
-    const pr = this.env.atmosphere ? pressureRatio(alt) : 0
+    const alt = r - this.radius
+    const pr = this.env.atmosphere ? this.air.pressureRatio(alt) : 0
     let Tsolid = 0, Tliq = 0, Tbooster = 0
     for (const id of STAGE_IDS) {
       const mdot = this.burnMdot[id]
@@ -1995,6 +2281,19 @@ export class Simulation {
     out[VX] = -g * ux + fx
     out[VX + 1] = -g * uy + fy
     out[VX + 2] = -g * uz + fz
+    // Perturbations (J₂, third bodies …): each adds its own acceleration.
+    if (this.perturbations.length > 0) {
+      const pR = this.pertR, pV = this.pertV, pA = this.pertAcc
+      pR[0] = x; pR[1] = yy; pR[2] = z
+      pV[0] = vx; pV[1] = vy; pV[2] = vz
+      for (const p of this.perturbations) {
+        pA[0] = pA[1] = pA[2] = 0
+        p.accel(pR, pV, t, pA)
+        out[VX] = out[VX]! + pA[0]
+        out[VX + 1] = out[VX + 1]! + pA[1]
+        out[VX + 2] = out[VX + 2]! + pA[2]
+      }
+    }
     out[M] = -this.mdotTotal
 
     // Specific force in the body frame (what the liquid and the crew feel).
@@ -2058,13 +2357,13 @@ export class Simulation {
     // Loss integrals: air-relative in the air, inertial above it. (At GEO the
     // co-rotating frame moves at 3.07 km/s, faster than a transfer orbit's
     // apoapsis: air-relative, a prograde burn there would count as retrograde.)
-    const w = alt < ATMOSPHERE_TOP ? this.env.rotationRate : 0
+    const w = alt < this.airTop ? this.env.rotationRate : 0
     const vrx = vx + w * yy, vry = vy - w * x, vrz = vz
     const vrel = Math.hypot(vrx, vry, vrz)
     if (Ttot > 0) {
       const sinG = vrel > 1 ? (vrx * ux + vry * uy + vrz * uz) / vrel : 1
       let tx = thrustI[0], ty = thrustI[1], tz = thrustI[2]
-      if (alt >= ATMOSPHERE_TOP && vrel > 1) {
+      if (alt >= this.airTop && vrel > 1) {
         // Above the air, thrust out of the orbit plane turns the plane: that is what such a
         // burn is for, not a loss. Only the in-plane part's angle to the velocity counts.
         let hx = uy * vz - uz * vy, hy = uz * vx - ux * vz, hz = ux * vy - uy * vx
@@ -2084,7 +2383,7 @@ export class Simulation {
       out[LG] = g * sinG
       // Above the air a burn against the velocity is a brake by choice (a retro burn), not a
       // steering loss: only thrust off the velocity line, in the orbit plane, counts there.
-      out[LS] = (Ttot / m) * (1 - (alt < ATMOSPHERE_TOP ? cosA : Math.abs(cosA)))
+      out[LS] = (Ttot / m) * (1 - (alt < this.airTop ? cosA : Math.abs(cosA)))
       out[DVI] = Ttot / m
     } else {
       out[LG] = 0
@@ -2173,7 +2472,7 @@ export class Simulation {
     for (const id of ['drogue', 'mains'] as const) {
       if (ch[id].phase === 'open' && !chuteWindowOpen(id, a.mach, a.q)) this.tearChute(id)
     }
-    if (alt < ATMOSPHERE_TOP && a.speed > 1) this.trimAttitude(dt, a.q, canopy)
+    if (alt < this.airTop && a.speed > 1) this.trimAttitude(dt, a.q, canopy)
   }
 
   /**
@@ -2271,7 +2570,7 @@ export class Simulation {
     b.touchdown = { vertical: Math.max(0, -vz), horizontal: vh, tiltDeg: tilt / DEG }
     const L = BOOSTER.touchdown
     if (!b.legs || -vz > L.vertical || vh > L.horizontal || tilt > L.tilt) return false
-    s.r = [up[0] * R_EARTH, up[1] * R_EARTH, up[2] * R_EARTH]
+    s.r = [up[0] * this.radius, up[1] * this.radius, up[2] * this.radius]
     this.endBoosterBurn()
     b.landed = true
     // Standing on the ground it feels its weight, 1 g.
@@ -2291,7 +2590,7 @@ export class Simulation {
     const s = this.state
     const speed = len3(this.relativeVelocity(vec3()))
     const up = normalize3(s.r)
-    s.r = [up[0] * R_EARTH, up[1] * R_EARTH, up[2] * R_EARTH]
+    s.r = [up[0] * this.radius, up[1] * this.radius, up[2] * this.radius]
     s.capsule.splashed = true
     s.capsule.splashSpeed = speed
     s.throttle = 0
@@ -2307,7 +2606,7 @@ export class Simulation {
     const vr = this.relativeVelocity(vec3())
     const speed = len3(vr)
     const up = normalize3(s.r)
-    const ground: Vec3 = [up[0] * R_EARTH, up[1] * R_EARTH, up[2] * R_EARTH]
+    const ground: Vec3 = [up[0] * this.radius, up[1] * this.radius, up[2] * this.radius]
     s.r = ground
     s.crashed = true
     s.failure = 'impact'
@@ -2370,7 +2669,7 @@ export class Simulation {
 
   private trackMaxQ() {
     const s = this.state
-    if (s.landed || s.maxQPassed || !this.env.atmosphere || this.altitude > ATMOSPHERE_TOP) return
+    if (s.landed || s.maxQPassed || !this.env.atmosphere || this.altitude > this.airTop) return
     const q = this.dynamicPressure()
     if (q > s.qMax) {
       s.qMax = q
@@ -2393,12 +2692,14 @@ export class Simulation {
           this.emit('relight', { stage: id })
         }
         if (id === 'sat') this.emit('thrusters-on', { stage: id })
+        if (id === 'kick' && this.departure) this.emit('departure-ignition', { stage: id })
       }
       // An abort or a crash is not an engine cut-off milestone.
       if (was && !now && !s.crashed && !s.aborted) {
         const extra = { stage: id, m0: s.burnStartMass[id], mf: this.mass() }
         if (id === 'boosters') this.emit('booster-burnout', extra)
         else if (id === 's1') this.emit('meco', extra)
+        else if (id === 'kick' && this.departure) this.emit('departure-cutoff', extra)
         else if (id === 'kick' && this.hasRetro) {
           this.emit('retro-burnout', extra)
           s.capsule.retroBurnoutT = s.t
@@ -2466,13 +2767,13 @@ export class Simulation {
     let ax = (-g * x) / r
     let ay = (-g * yy) / r
     let az = (-g * z) / r
-    const alt = r - R_EARTH
-    if (this.env.atmosphere && alt < ATMOSPHERE_TOP) {
+    const alt = r - this.radius
+    if (this.env.atmosphere && alt < this.airTop) {
       const w = this.env.rotationRate
       const vrx = vx + w * yy, vry = vy - w * x, vrz = vz
       const vrel = Math.hypot(vrx, vry, vrz)
       if (vrel > 1e-6) {
-        const aD = (0.5 * density(alt) * vrel * this.debrisCdA) / this.debrisMass
+        const aD = (0.5 * this.air.density(alt) * vrel * this.debrisCdA) / this.debrisMass
         ax -= aD * vrx
         ay -= aD * vry
         az -= aD * vrz
@@ -2493,10 +2794,10 @@ export class Simulation {
       this.debrisRk.step(this.debrisDeriv, s.t, y, dt)
       d.r = [y[0]!, y[1]!, y[2]!]
       d.v = [y[3]!, y[4]!, y[5]!]
-      if (len3(d.r) <= R_EARTH) {
+      if (len3(d.r) <= this.radius) {
         d.landed = true
         const up = normalize3(d.r)
-        d.r = [up[0] * R_EARTH, up[1] * R_EARTH, up[2] * R_EARTH]
+        d.r = [up[0] * this.radius, up[1] * this.radius, up[2] * this.radius]
         const w = this.env.rotationRate
         const vr = len3([d.v[0] + w * d.r[1], d.v[1] - w * d.r[0], d.v[2]])
         if (vr > 25) this.addExplosion(d.r, d.fuel, d.mass, 'impact', false, vec3())
@@ -2550,10 +2851,10 @@ function smooth(a: number, b: number, x: number): number {
  * inertial azimuth for the target inclination. (Due east when the pad lies
  * farther from the equator than the inclination allows.)
  */
-function plannedLaunchHeading(inclination: number, latitude: number, rTarget: number, env: Environment): number {
+function plannedLaunchHeading(inclination: number, latitude: number, rTarget: number, env: Environment, radius: number): number {
   let beta = launchAzimuth(inclination, latitude)
   if (!Number.isFinite(beta)) beta = Math.PI / 2
   const v = circularSpeed(rTarget, env.mu)
-  const vPad = env.rotationRate * R_EARTH * Math.cos(latitude)
+  const vPad = env.rotationRate * radius * Math.cos(latitude)
   return Math.atan2(v * Math.sin(beta) - vPad, v * Math.cos(beta))
 }

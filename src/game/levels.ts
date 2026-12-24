@@ -267,8 +267,8 @@ export interface LevelAutopilot {
   entry?: 'lift-up' | 'target'
 }
 
-export type ActId = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'VIII'
-export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']
+export type ActId = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'VIII' | 'IX' | 'X'
+export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
 
 export interface LevelMeta {
   id: string

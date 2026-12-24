@@ -17,7 +17,7 @@ export interface EngineSpec {
   mass: number
   solid: boolean
   /** Act in which the engine unlocks. Act I engines start unlocked. */
-  unlockAct: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VIII'
+  unlockAct: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'X'
   note?: string
 }
 
@@ -52,14 +52,14 @@ export const ENGINES: Record<EngineId, EngineSpec> = {
     id: 'hydrolox', name: 'Hydrolox', ispSl: 366, ispVac: 450, thrustVac: 300_000, mass: 650, solid: false, unlockAct: 'II',
   },
   nuclear: {
-    id: 'nuclear', name: 'Nuclear thermal', ispSl: 380, ispVac: 900, thrustVac: 110_000, mass: 2_500, solid: false, unlockAct: 'V',
+    id: 'nuclear', name: 'Nuclear thermal', ispSl: 380, ispVac: 900, thrustVac: 110_000, mass: 2_500, solid: false, unlockAct: 'VI',
   },
   ion: {
-    id: 'ion', name: 'Ion (Hall)', ispSl: 0, ispVac: 1_800, thrustVac: 2, mass: 150, solid: false, unlockAct: 'V',
+    id: 'ion', name: 'Ion (Hall)', ispSl: 0, ispVac: 1_800, thrustVac: 2, mass: 150, solid: false, unlockAct: 'VI',
     note: 'Vacuum only. Newtons of thrust.',
   },
   fusion: {
-    id: 'fusion', name: 'Fusion (fiction)', ispSl: 0, ispVac: 20_000, thrustVac: 500_000, mass: 8_000, solid: false, unlockAct: 'VIII',
+    id: 'fusion', name: 'Fusion (fiction)', ispSl: 0, ispVac: 20_000, thrustVac: 500_000, mass: 8_000, solid: false, unlockAct: 'X',
     note: 'Fiction. Endgame drive.',
   },
 }
