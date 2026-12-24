@@ -3,12 +3,14 @@ import { MU, R_EARTH } from '@/sim/constants'
 import { absoluteState } from '@/sim/cw'
 import { solveLambert } from '@/sim/lambert'
 import { circularSpeed, propagateKepler, visViva } from '@/sim/orbit'
-import { RCS } from '@/sim/rcs'
+import { DOCK, RCS } from '@/sim/rcs'
+import type { PilotInput } from '@/sim/simulation'
+import { groupedBindings, KEYMAP } from '@/input/keymap'
 import { cross3, len3, vec3, type Vec3 } from '@/sim/vec3'
 import { DEFAULT_VEHICLE } from '@/sim/vehicle'
 import { buildHud } from './hud'
 import { getLevel, levelConfig, levelNeed, nextLevel, SITES, validateLevel, type FlightPlanChoice } from './levels'
-import { catchUpOrbit, lambertCost, navBest, navCost, navSigmas, phasingGainDeg, porkchop, rendezvousIdealDv, rendezvousStart } from './rendezvous'
+import { catchUpOrbit, lambertCost, dockIdealDv, navBest, navCost, navSigmas, phasingGainDeg, porkchop, rendezvousIdealDv, rendezvousStart } from './rendezvous'
 import { FlightSession, type FlightResult } from './session'
 
 const FRAME = 1 / 60
@@ -217,9 +219,22 @@ describe('Act V · 5.3 Noisy Eyes (navigation filter)', () => {
     const rho = c! - a!
     expect(rho / (b! / 1000)).toBeGreaterThan(4000)
     expect(rho / (b! / 1000)).toBeLessThan(6000)
-    // The same seed flies the same flight.
-    const again = flyToResult(session('5.3', { navBurnS: 1500 }, false), 8_000)
-    expect(again.rendezvous!.rangeM).toBe(r.rendezvous!.rangeM)
+  })
+
+  it('the same seed gives the same fixes and the same estimate', () => {
+    const fly = () => {
+      const s = session('5.3', { navBurnS: 1500 }, false)
+      while (s.sim.state.t < 400) {
+        s.setWarp(100)
+        s.tick(FRAME)
+      }
+      return s.rv!.nav!
+    }
+    const a = fly(), b = fly()
+    expect(a.count).toBeGreaterThan(30)
+    expect(b.count).toBe(a.count)
+    expect(b.r).toEqual(a.r)
+    expect(b.v).toEqual(a.v)
   })
 
   it('burning at T+1:00 aims at a blurry target and misses: rv-miss', () => {
@@ -234,5 +249,86 @@ describe('Act V · 5.3 Noisy Eyes (navigation filter)', () => {
     expect(r.outcome).toBe('success')
     expect(r.stars.stars).toBe(2)
     expect(r.precision.value).toBeGreaterThan(50)
+  })
+})
+
+describe('Act V · 5.4 Soft Dock (the last 200 m on CW)', () => {
+  const l = getLevel('5.4')
+  const n = Math.sqrt(MU / (R_EARTH + 420e3) ** 3)
+
+  it('follows 5.3, carries the docking port, and Need is 2v + 2nL', () => {
+    expect(() => validateLevel(l, new Set(SITES.map((s) => s.id)))).not.toThrow()
+    expect(nextLevel('5.3')?.id).toBe('5.4')
+    const s = session('5.4')
+    expect(s.config.dock).toBe(true)
+    expect(s.spec.payloadMass).toBe(1_800 + RCS.dryMass + DOCK.mass)
+    // The ports start 200 m apart along V-bar.
+    expect(s.rv!.ports().gap).toBeCloseTo(200, 0)
+    const L = s.rv!.ports().gap
+    expect(dockIdealDv(l, 0.2, MU)).toBeCloseTo(2 * 0.2 + 2 * n * L, 2)
+    expect(levelNeed(l, undefined, { approachMs: 0.2 }).ideal).toBeCloseTo(dockIdealDv(l, 0.2, MU), 9)
+  })
+
+  it('the translation keys have their own letters and a group on the shortcut sheet', () => {
+    const keys = KEYMAP.filter((b) => b.action.startsWith('translate.')).map((b) => b.key)
+    expect(keys).toEqual(['y', 'n', 'u', 'm', 'o', 'l'])
+    for (const k of keys) expect(KEYMAP.filter((b) => b.key === k && b.scope !== 'design' && !b.ctrl).length).toBe(1)
+    expect(groupedBindings().map(([g]) => g)).toContain('RCS (translation)')
+  })
+
+  it('approaches at 0.2 m/s and latches inside every limit: ★★★, and the cards balance', () => {
+    const s = session('5.4', { approachMs: 0.2 })
+    const cards: { type: string; equation: string }[] = []
+    const r = flyToResult(s, 5_000, cards)
+    expect(cards.map((c) => c.type)).toEqual(['approach', 'contact'])
+    expect(r.outcome).toBe('success')
+    expect(r.stars.stars).toBe(3)
+    const c = r.rendezvous!.contact!
+    expect(c.captured).toBe(true)
+    expect(c.closing).toBeGreaterThanOrEqual(DOCK.closingMin)
+    expect(c.closing).toBeLessThanOrEqual(DOCK.closingMax)
+    expect(c.lateral).toBeLessThan(0.05)
+    expect(c.angleDeg).toBeLessThan(DOCK.angleMaxDeg)
+    expect(r.rendezvous!.rcsFuelKg).toBeLessThan(0.8)
+    // Δv = 2v + 2nL = 2 · v + 2 · n·10⁻³ · L = total.
+    const [, v, , nk, , L, tot] = numbers(cards[0]!.equation).slice(-7)
+    expect(Math.abs(2 * v! + 2 * nk! * 1e-3 * L! - tot!)).toBeLessThanOrEqual(0.011)
+    expect(nk! * 1e-3).toBeCloseTo(n, 7)
+    // E = ½ m v² = ½ · m · v² = E J (within the rounding of the speed shown to 1 mm/s).
+    const [m, cv, E] = numbers(cards[1]!.equation).slice(-3)
+    expect(Math.abs(0.5 * m! * cv! ** 2 - E!)).toBeLessThan(m! * cv! * 0.0005 + 0.005)
+  })
+
+  it('crawls in at 0.05 m/s and runs out of time; at 0.5 m/s it docks but burns more than 0.8 kg', () => {
+    const slow = flyToResult(session('5.4', { approachMs: 0.05 }, false), 5_000)
+    expect(slow.outcome).toBe('fail')
+    expect(slow.reason).toBe('rv-time')
+    const fast = flyToResult(session('5.4', { approachMs: 0.5 }, false), 5_000)
+    expect(fast.outcome).toBe('success')
+    expect(fast.stars.stars).toBe(2)
+    expect(fast.rendezvous!.rcsFuelKg).toBeGreaterThan(0.8)
+  })
+
+  it('by hand: the pilot holds the port on the line but rams it at 0.4 m/s: hard-dock', () => {
+    const s = session('5.4', { approachMs: 0.2 }, false)
+    s.takeControl()
+    expect(s.rv!.manual).toBe(true)
+    const input: PilotInput = { pitch: 0, yaw: 0, roll: 0, translate: [0, 0, 0] }
+    for (let frames = 0; !s.result && frames < 200_000; frames++) {
+      const p = s.rv!.ports()
+      const t = input.translate!
+      // Up/down and left/right hold the port on V-bar (a lead of 10 s); fore until 0.4 m/s closing.
+      const x = p.dx + 10 * p.rel.v[0], z = p.dz + 10 * p.rel.v[2]
+      t[0] = p.closing < 0.4 ? 1 : 0
+      t[1] = x > 0.01 ? -1 : x < -0.01 ? 1 : 0
+      t[2] = z > 0.01 ? 1 : z < -0.01 ? -1 : 0
+      s.setWarp(1)
+      s.tick(FRAME, input)
+    }
+    const r = s.result!
+    expect(r.outcome).toBe('fail')
+    expect(r.reason).toBe('hard-dock')
+    expect(r.rendezvous!.contact!.closing).toBeGreaterThan(DOCK.closingMax)
+    expect(r.rendezvous!.contact!.lateral).toBeLessThan(DOCK.lateralMax)
   })
 })
