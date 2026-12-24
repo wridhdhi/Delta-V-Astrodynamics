@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import { fmtRel } from './rendezvousFormat'
 
 
-const PW = 352, PH = 150
+const PW = 288, PH = 150
 
 /**
  * Act V telemetry, in the target's own frame (LVLH / Hill): R-bar up, V-bar
@@ -78,7 +78,7 @@ function RelPlot({ hud }: { hud: FlightHud }) {
   const est = nav ? ([cur[0] - nav.estRel.r[0], cur[1] - nav.estRel.r[1]] as const) : null
   const scaleText = ext >= 2000 ? `${(ext / 1000).toFixed(1)} km` : `${Math.round(ext)} m`
   return (
-    <svg width={PW} height={PH} className="rounded-md border border-line bg-white/60" role="img" aria-label="Relative path in the target frame">
+    <svg viewBox={`0 0 ${PW} ${PH}`} className="h-auto w-full rounded-md border border-line bg-white/60" role="img" aria-label="Relative path in the target frame">
       <line x1={0} x2={PW} y1={PH / 2} y2={PH / 2} stroke="#E4E4E0" />
       <line x1={PW / 2} x2={PW / 2} y1={0} y2={PH} stroke="#E4E4E0" />
       <text x={PW - 4} y={PH / 2 - 4} fontSize={10} textAnchor="end" fill="#8A8A85">

@@ -163,8 +163,8 @@ function Lambert({ level, departS, tofS, have, onPick }: { level: LevelMeta; dep
         <div className="flex w-6 items-center justify-center">
           <span className="hud-label -rotate-90 whitespace-nowrap">flight time</span>
         </div>
-        <div className="flex flex-col gap-1">
-          <canvas ref={ref} width={W} height={H} className="cursor-crosshair rounded-md border border-line" onClick={pick} aria-label="Porkchop map: departure across, flight time up; click a cell" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <canvas ref={ref} width={W} height={H} className="h-auto w-full cursor-crosshair rounded-md border border-line" onClick={pick} aria-label="Porkchop map: departure across, flight time up; click a cell" />
           <div className="flex justify-between text-[11px] text-muted">
             <span>leave T+{min(lb.departMinS)}</span>
             <span>departure</span>
@@ -224,7 +224,7 @@ function Nav({ level, burnS, have, onBurn }: { level: LevelMeta; burnS: number; 
         <span className="w-[118px] shrink-0 text-sm">Burn at T+{min(burnS)}</span>
         <Slider aria-label="Transfer burn time" value={[burnS]} min={nv.burnMinS} max={nv.burnMaxS} step={10} tone="ink" onValueChange={([v]) => onBurn(v ?? nv.defaultBurnS)} />
       </div>
-      <svg width={W} height={H} className="rounded-md border border-line" role="img" aria-label="Predicted miss and Δv against the burn time">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full rounded-md border border-line" role="img" aria-label="Predicted miss and Δv against the burn time">
         <line x1={0} x2={W} y1={yMiss(goal)} y2={yMiss(goal)} stroke="#C9C9C4" strokeDasharray="3 3" />
         <path d={line((c) => yMiss(c.miss))} fill="none" stroke="#E8590C" strokeWidth={2} />
         <path d={line((c) => yDv(c.dv))} fill="none" stroke="#1C6FD1" strokeWidth={2} />

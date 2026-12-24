@@ -55,7 +55,13 @@ const keyOf = (config: VehicleConfig, levelId: string, siteId: string | null, pl
   `${levelId}|${siteId ?? ''}|${JSON.stringify(config)}|${JSON.stringify(plan)}`
 const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(0, z))
 /** Opening zoom: the pad, or the Orbit stop for a level that starts in orbit. */
-const startZoom = (s: FlightSession) => (s.level.start ? 2 : 0)
+// Act V close work starts close in: the dock at 245 m half height, the navigation level at 8 km.
+const RV_ZOOM = { dock: 0.1, nav: 0.45 } as const
+const startZoom = (s: FlightSession) => {
+  const m = s.level.rendezvous?.mode
+  if (m === 'dock' || m === 'nav') return RV_ZOOM[m]
+  return s.level.start ? 2 : 0
+}
 
 export const useFlight = create<FlightStore>((set, get) => ({
   session: null,

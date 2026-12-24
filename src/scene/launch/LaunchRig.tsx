@@ -107,6 +107,7 @@ export function CameraRig() {
     h: vec3(),
     n: vec3(),
     lo: vec3(),
+    tg: vec3(),
     cr: vec3(),
     cu: vec3(),
     cb: vec3(),
@@ -211,6 +212,13 @@ export function CameraRig() {
     // Focus: rocket centre → planet centre; lifted above the dock.
     const lift = FOCUS_LIFT_PX * view.mPerPx
     for (let i = 0; i < 3; i++) view.anchor[i] = view.centre[i]! * (1 - far) - view.up[i]! * lift
+    // Act V: while the target is within a few view heights, the focus moves half way to it, so both craft are framed.
+    if (sess.rv && s.target) {
+      toDisplay(s.target.r, view.k, v.tg)
+      const d = Math.hypot(v.tg[0] - view.centre[0]!, v.tg[1] - view.centre[1]!, v.tg[2] - view.centre[2]!)
+      const w = 0.5 * (1 - smoothstep(1.5, 4, d / view.H)) * (1 - far)
+      for (let i = 0; i < 3; i++) view.anchor[i] = view.anchor[i]! + (v.tg[i]! - view.centre[i]!) * w
+    }
     view.ready = true
 
     const aspect = width / height

@@ -288,12 +288,17 @@ function RendezvousRows({ hud }: { hud: FlightHud }) {
         <Row label={`Estimate · ${nav.count} fixes`} value={`σ ${nav.sigmaPos.toFixed(1)} m · ${(nav.sigmaVel * 100).toFixed(1)} cm/s`}>
           <ProgressLine value={1 - Math.min(1, Math.log10(Math.max(1, nav.sigmaPos)) / 3)} tone={nav.sigmaPos < rv.rangeMax ? 'emerald' : 'ink'} />
         </Row>
+      ) : null}
+      {d ? (
+        <Row label="Contact limits" value={`${d.limits.closingMin}–${d.limits.closingMax} m/s · < ${d.limits.lateralMax * 100} cm · < ${d.limits.angleMaxDeg}°`}>
+          <ProgressLine value={Math.min(1, Math.max(0, d.closing) / d.limits.closingMax)} tone={d.closing > d.limits.closingMax && d.gap < 10 ? 'red' : d.closing >= d.limits.closingMin && d.closing <= d.limits.closingMax ? 'emerald' : 'ink'} />
+        </Row>
       ) : (
-        <Row label={`To the hold point · ≤ ${rv.rangeMax} m`} value={`${fmtDist(rv.toHold)} · ${rv.mode === 'phasing' ? `${rv.phaseDeg.toFixed(2)}° ahead` : `${rv.speedToHold.toFixed(2)} m/s`}`}>
+        <Row label={`Hold point · ≤ ${fmtDist(rv.rangeMax)}, ${rv.speedMax} m/s`} value={`${fmtDist(rv.toHold)} · ${rv.mode === 'phasing' ? `${rv.phaseDeg.toFixed(2)}° ahead` : `${rv.speedToHold.toFixed(rv.speedToHold < 10 ? 3 : 1)} m/s`}`}>
           <ProgressLine value={rv.toHold <= rv.rangeMax ? 1 : 1 - Math.min(1, Math.log10(rv.toHold / rv.rangeMax) / 4)} tone={rv.toHold <= rv.rangeMax ? 'emerald' : 'ink'} />
         </Row>
       )}
-      <Row label={d ? `Limits ${d.limits.closingMin}–${d.limits.closingMax} m/s · < ${d.limits.lateralMax * 100} cm · < ${d.limits.angleMaxDeg}°` : `Speed to hold · ≤ ${rv.speedMax} m/s`} value={`${d ? '' : `${rv.speedToHold.toFixed(rv.speedToHold < 10 ? 3 : 1)} m/s · `}RCS ${rv.rcsUsed.toFixed(2)} kg · ${rv.fuelLeft.toFixed(1)} left`}>
+      <Row label="RCS propellant" value={`${rv.rcsUsed.toFixed(2)} kg used · ${rv.fuelLeft.toFixed(1)} kg left`}>
         <ProgressLine value={rv.fuelLeft / Math.max(1e-9, rv.fuelLeft + rv.rcsUsed)} tone={rv.burning ? 'orange' : 'ink'} />
       </Row>
     </>

@@ -36,7 +36,7 @@ export function DesignScene() {
       }
     : config.sat
     ? {
-        payload: { title: 'Relay-1 · on station', sub: 'GEO · shown 3× size' },
+        payload: config.rcs ? { title: 'Relay-1 · chaser', sub: 'LEO · RCS quads · shown 3× size' } : { title: 'Relay-1 · on station', sub: 'GEO · shown 3× size' },
         // The thruster quad sits under the satellite (it borrows the kick slot's callout).
         kick: {
           title: `Thrusters ×${SLOTS.sat.thrusters}`,
