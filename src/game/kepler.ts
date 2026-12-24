@@ -12,6 +12,8 @@ import { dot3, len3, normalize3, reject3 } from '@/sim/vec3'
 import { ENTRY_INTERFACE } from '@/sim/entry'
 import { circularSpeed, visViva } from '@/sim/orbit'
 import type { SimEvent, SimEventType, Simulation } from '@/sim/simulation'
+import type { RendezvousFlight } from './rendezvous'
+import { rendezvousCard } from './rendezvousCards'
 
 export interface KeplerCard {
   type: SimEventType
@@ -56,6 +58,8 @@ export interface KeplerContext {
   entry?: { gMax: number; heatBudgetMJ: number }
   /** Booster landing: the pad's radius, m. */
   landing?: { padRadiusM: number }
+  /** Rendezvous (Act V): the guidance flying the meeting (its plan, filter and ports). */
+  rendezvous?: RendezvousFlight
 }
 
 /** Degrees in [0, 360), with 359.96 shown as 0.0 rather than 360.0. */
@@ -671,6 +675,7 @@ export function keplerCard(type: SimEventType, sim: Simulation, ev: SimEvent, ct
   if (ctx.biElliptic && (type === 'ignition' || type === 'seco' || type === 'relight')) {
     return biEllipticCard(type, sim, ctx.occurrence ?? 1, ctx.biElliptic)
   }
+  if (ctx.rendezvous) return rendezvousCard(type, sim, ev, ctx.occurrence ?? 1, ctx.rendezvous)
   if (ctx.entry) return entryCard(type, sim, ev, ctx.entry)
   if (ctx.landing && sim.boosterMode()) return boosterCard(type, sim, ev, ctx.landing)
   if (type === 'relight') return relightCard(sim)

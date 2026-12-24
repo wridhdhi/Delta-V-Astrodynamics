@@ -10,12 +10,15 @@ import act1 from './levels/act1.json'
 import act2 from './levels/act2.json'
 import act3 from './levels/act3.json'
 import act4 from './levels/act4.json'
+import act5 from './levels/act5.json'
+import type { SensorSpec } from '@/sim/kalman'
 import { DEG, MU, OMEGA_EARTH, R_EARTH } from '@/sim/constants'
 import { biElliptic, circularSpeed, hohmannPlaneChange, needDeltaV, stateFromElements, visViva } from '@/sim/orbit'
 import type { SimEventType } from '@/sim/simulation'
 import type { Vec3 } from '@/sim/vec3'
 import { DEFAULT_VEHICLE, type VehicleConfig } from '@/sim/vehicle'
 import { solvePhasingDv, type GroundPoint } from './groundTrack'
+import { rendezvousIdealDv } from './rendezvous'
 import { geostationaryRadius, lonDiffDeg, phasingPlan, type PhasingPlan } from './slot'
 
 /**
@@ -133,7 +136,42 @@ export interface LandingGoal {
   padRadiusM: number
 }
 
-export type LevelGoal = OrbitGoal | AltitudeGoal | GroundTrackGoal | PredictGoal | SlotGoal | EntryGoal | LandingGoal
+/**
+ * Rendezvous goal (Act V): bring Relay-1 to the target. Within rangeMaxM of
+ * the aim point (the level's hold point in the target's frame) moving at
+ * under speedMaxMs relative to it, the RCS quiet, inside withinS. A docking
+ * level ends at contact instead, judged on the port's limits.
+ */
+export interface RendezvousGoal {
+  type: 'rendezvous'
+  rangeMaxM: number
+  speedMaxMs: number
+  withinS: number
+}
+
+export type LevelGoal = OrbitGoal | AltitudeGoal | GroundTrackGoal | PredictGoal | SlotGoal | EntryGoal | LandingGoal | RendezvousGoal
+
+/**
+ * The second vehicle and how the two meet (Act V). The target flies a
+ * circle in the start orbit's plane; the chaser starts on the level's start
+ * orbit (phasing, Lambert: the target `leadDeg` ahead), or at `startRel` in
+ * the target's Hill frame (navigation, docking: x up, y ahead, z normal, m and m/s).
+ */
+export interface RendezvousSpec {
+  mode: 'phasing' | 'lambert' | 'nav' | 'dock'
+  target: { name: string; altitudeKm: number; leadDeg?: number }
+  startRel?: { r: [number, number, number]; v?: [number, number, number] }
+  /** Aim point in the target's Hill frame, m (default: the target). */
+  holdM?: [number, number, number]
+  /** Phasing: the player picks the revolutions; the first burn is centred on burnAtS. */
+  phasing?: { minRevs: number; maxRevs: number; defaultRevs: number; burnAtS: number }
+  /** Lambert: the player picks the departure (mission s) and the time of flight (s). */
+  lambert?: { departMinS: number; departMaxS: number; defaultDepartS: number; tofMinS: number; tofMaxS: number; defaultTofS: number }
+  /** Navigation: noise seed, the sensor, the hand-off σ (Hill axes) and the burn window; arrival at arriveS. */
+  nav?: { seed: number; sensor: SensorSpec; sigmaPos: [number, number, number]; sigmaVel: [number, number, number]; burnMinS: number; burnMaxS: number; defaultBurnS: number; arriveS: number }
+  /** Docking: the player picks the approach speed, m/s. */
+  dock?: { minMs: number; maxMs: number; defaultMs: number }
+}
 
 /** Where the flight begins: on the pad (default) or in a circular parking orbit with only the upper stage. */
 export interface OrbitStart {
@@ -149,8 +187,8 @@ export interface OrbitStart {
 }
 
 /** Hardware a level flies on top of the base stack: the apogee kick motor, the satellite's own thrusters. */
-export type HardwareId = 'kick' | 'sat' | 'capsule' | 'retro' | 'legs'
-const HARDWARE: HardwareId[] = ['kick', 'sat', 'capsule', 'retro', 'legs']
+export type HardwareId = 'kick' | 'sat' | 'capsule' | 'retro' | 'legs' | 'rcs' | 'dock'
+const HARDWARE: HardwareId[] = ['kick', 'sat', 'capsule', 'retro', 'legs', 'rcs', 'dock']
 
 /**
  * A flight that begins at Stage 1 separation (Act IV · 4.4): the ascent is
@@ -209,6 +247,15 @@ export interface FlightPlanChoice {
   retroAtS?: number
   /** Booster: altitude the landing burn lights at, m. */
   landingAltM?: number
+  /** Catch-up (Act V): revolutions of the phasing orbit. */
+  catchUpRevs?: number
+  /** Lambert (Act V): departure, mission s, and time of flight, s. */
+  lambertDepartS?: number
+  lambertTofS?: number
+  /** Navigation (Act V): mission time of the transfer burn, s. */
+  navBurnS?: number
+  /** Docking (Act V): approach speed on V-bar, m/s. */
+  approachMs?: number
 }
 
 /** What the ★★★ precision bonus measures on the final numbers. */
@@ -241,6 +288,12 @@ export type PrecisionMetric =
   | 'landingFuelKg'
   /** Landing: vertical speed at touchdown, m/s. */
   | 'touchdownMs'
+  /** Rendezvous: distance to the aim point at the end, m. */
+  | 'rangeM'
+  /** Rendezvous: hydrazine the RCS used, kg. */
+  | 'rcsFuelKg'
+  /** Docking: lateral offset of the ports at contact, m. */
+  | 'lateralM'
 
 export interface Precision {
   metric: PrecisionMetric
@@ -302,6 +355,8 @@ export interface LevelMeta {
   staging?: StagingSpec
   /** The booster's landing burn. */
   landing?: LandingSpec
+  /** Act V: the target and how the two craft meet. */
+  rendezvous?: RendezvousSpec
 }
 
 /** A level on the map that is not playable yet. */
@@ -341,6 +396,9 @@ const METRICS: PrecisionMetric[] = [
   'missM',
   'landingFuelKg',
   'touchdownMs',
+  'rangeM',
+  'rcsFuelKg',
+  'lateralM',
 ]
 /** Events a level's breakpoint rail may stop at; a type may repeat (its 2nd, 3rd … occurrence). */
 const RAIL_EVENTS: SimEventType[] = [
@@ -370,6 +428,12 @@ const RAIL_EVENTS: SimEventType[] = [
   'entry-burn',
   'landing-burn',
   'touchdown',
+  'rcs-on',
+  'rcs-off',
+  'first-fix',
+  'arrival',
+  'approach',
+  'contact',
 ]
 
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
@@ -415,6 +479,8 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     if (!l.hardware?.includes('legs')) fail('a landing level flies Stage 1 home on its legs (hardware "legs")')
     const ld = l.landing
     if (!ld || !([ld.atM, ld.minM, ld.maxM].every(num) && ld.minM > 0 && ld.minM <= ld.atM && ld.atM <= ld.maxM)) fail('landing.atM / minM / maxM')
+  } else if (g.type === 'rendezvous') {
+    validateRendezvous(l, fail)
   } else if (!num(g.altitudeKm) || g.altitudeKm <= 0) fail('goal.altitudeKm')
   if (g.type === 'orbit') {
     if (!num(g.altitudeToleranceKm)) fail('orbit goal needs altitudeToleranceKm')
@@ -424,7 +490,7 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     }
     if (g.inclinationDeg !== undefined && !(num(g.inclinationDeg) && g.inclinationDeg >= 0 && g.inclinationDeg <= 180)) fail('goal.inclinationDeg')
     for (const k of ['argPeriapsisDeg', 'raanDeg'] as const) if (g[k] !== undefined && !(num(g[k]) && g[k]! >= 0 && g[k]! < 360)) fail(`goal.${k}`)
-  } else if (g.type !== 'altitude' && g.type !== 'groundtrack' && g.type !== 'predict' && g.type !== 'slot' && g.type !== 'entry' && g.type !== 'landing') {
+  } else if (g.type !== 'altitude' && g.type !== 'groundtrack' && g.type !== 'predict' && g.type !== 'slot' && g.type !== 'entry' && g.type !== 'landing' && g.type !== 'rendezvous') {
     fail(`unknown goal type ${String((g as { type?: unknown }).type)}`)
   }
   if (l.start && !(l.start.type === 'orbit' && num(l.start.altitudeKm) && l.start.altitudeKm >= 150 && num(l.start.inclinationDeg))) fail('start')
@@ -465,6 +531,41 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
   return l
 }
 
+/** Act V: a rendezvous level's goal, target and the player's choice. */
+function validateRendezvous(l: LevelMeta, fail: (why: string) => never) {
+  const g = l.goal
+  if (g.type !== 'rendezvous') return
+  if (!([g.rangeMaxM, g.speedMaxMs, g.withinS].every(num) && g.rangeMaxM > 0 && g.speedMaxMs > 0 && g.withinS > 0)) fail('rendezvous goal limits')
+  if (!l.start?.satelliteOnly) fail('a rendezvous level starts with the satellite on its own')
+  if (!l.hardware?.includes('rcs') || !l.hardware.includes('sat')) fail('a rendezvous flies on the RCS quads and the satellite tank (hardware "rcs", "sat")')
+  const rv = l.rendezvous
+  if (!rv || !['phasing', 'lambert', 'nav', 'dock'].includes(rv.mode)) fail('rendezvous.mode')
+  if (!rv.target?.name || !(num(rv.target.altitudeKm) && rv.target.altitudeKm >= 150)) fail('rendezvous.target')
+  if (rv.target.leadDeg !== undefined && !num(rv.target.leadDeg)) fail('rendezvous.target.leadDeg')
+  const v3 = (x: unknown) => Array.isArray(x) && x.length === 3 && x.every(num)
+  if (rv.holdM !== undefined && !v3(rv.holdM)) fail('rendezvous.holdM')
+  if ((rv.mode === 'nav' || rv.mode === 'dock') && !(rv.startRel && v3(rv.startRel.r) && (rv.startRel.v === undefined || v3(rv.startRel.v)))) fail('rendezvous.startRel')
+  const range = (lo: number, d: number, hi: number) => [lo, d, hi].every(num) && lo <= d && d <= hi
+  if (rv.mode === 'phasing') {
+    const p = rv.phasing
+    if (!p || !(range(p.minRevs, p.defaultRevs, p.maxRevs) && p.minRevs >= 1 && num(p.burnAtS) && p.burnAtS > 0)) fail('rendezvous.phasing')
+  }
+  if (rv.mode === 'lambert') {
+    const p = rv.lambert
+    if (!p || !(range(p.departMinS, p.defaultDepartS, p.departMaxS) && range(p.tofMinS, p.defaultTofS, p.tofMaxS) && p.departMinS >= 0 && p.tofMinS > 0)) fail('rendezvous.lambert')
+  }
+  if (rv.mode === 'nav') {
+    const p = rv.nav
+    if (!p || !(range(p.burnMinS, p.defaultBurnS, p.burnMaxS) && num(p.arriveS) && p.arriveS > p.burnMaxS && num(p.seed))) fail('rendezvous.nav')
+    if (!(v3(p.sigmaPos) && v3(p.sigmaVel) && num(p.sensor?.period) && p.sensor.period > 0 && num(p.sensor.angleSigma) && num(p.sensor.rangeSigma) && num(p.sensor.rangeFrac) && num(p.sensor.maxRange))) fail('rendezvous.nav sensor')
+  }
+  if (rv.mode === 'dock') {
+    const p = rv.dock
+    if (!p || !(range(p.minMs, p.defaultMs, p.maxMs) && p.minMs > 0)) fail('rendezvous.dock')
+    if (!l.hardware?.includes('dock')) fail('a docking level needs the docking port (hardware "dock")')
+  }
+}
+
 interface ActFile {
   act: ActId
   title: string
@@ -497,7 +598,7 @@ function loadActs(files: ActFile[]) {
   return { sites, acts }
 }
 
-const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile])
+const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile])
 
 export const ACTS: readonly Act[] = DATA.acts
 /** Every playable level, in campaign order. */
@@ -568,6 +669,11 @@ export function goalApsides(level: LevelMeta): { ap: number; pe: number } {
   if (g.type === 'altitude') return { ap: g.altitudeKm * 1000, pe: g.altitudeKm * 1000 }
   // A booster coming home has no orbit to aim at.
   if (g.type === 'landing') return { ap: 0, pe: 0 }
+  if (g.type === 'rendezvous') {
+    // The target's circle.
+    const h = (level.rendezvous?.target.altitudeKm ?? level.start?.altitudeKm ?? 0) * 1000
+    return { ap: h, pe: h }
+  }
   if (g.type === 'groundtrack' || g.type === 'predict' || g.type === 'entry') {
     const h = (level.start?.altitudeKm ?? 0) * 1000
     return { ap: h, pe: h }
@@ -585,7 +691,7 @@ export function goalAltitude(level: LevelMeta): number {
 }
 
 export interface Need {
-  kind: 'orbit' | 'hop' | 'transfer' | 'phasing' | 'deorbit' | 'landing' | 'none'
+  kind: 'orbit' | 'hop' | 'transfer' | 'phasing' | 'deorbit' | 'landing' | 'rendezvous' | 'none'
   /**
    * All m/s. `ideal`: circular speed at the goal altitude (orbit), the
    * vertical launch speed that coasts up to it (hop), the vis-viva burns
@@ -641,6 +747,11 @@ export function levelNeed(level: LevelMeta, site: LaunchSite = getSite(DEFAULT_S
     return { kind: 'transfer', ideal: b.total, losses: loss, spin: 0, total: b.total + loss, burns: b.burns }
   }
   if (level.goal.type === 'predict') return { kind: 'none', ideal: 0, losses: loss, spin: 0, total: loss }
+  if (level.goal.type === 'rendezvous') {
+    // The impulsive Δv of the plan the player chose (Act V planners), plus the allowance.
+    const ideal = rendezvousIdealDv(level, plan, MU)
+    return { kind: 'rendezvous', ideal, losses: loss, spin: 0, total: ideal + loss }
+  }
   // The way home is flown and measured (see the landing planner): no closed form to quote here.
   if (level.goal.type === 'landing') return { kind: 'landing', ideal: 0, losses: 0, spin: 0, total: 0 }
   if (level.goal.type === 'entry' && level.start) {
@@ -754,6 +865,11 @@ export function levelConfig(config: VehicleConfig, level: LevelMeta): VehicleCon
   out.payloadId = level.hardware?.includes('capsule') ? 'capsule' : 'relay1'
   if (level.hardware?.includes('retro')) out.retro = { fuelFraction: level.retro?.fill ?? config.retro?.fuelFraction ?? DEFAULT_RETRO_FILL }
   else delete out.retro
+  // Act V: translation RCS quads and a docking port on Relay-1, only where a level lists them.
+  if (level.hardware?.includes('rcs')) out.rcs = true
+  else delete out.rcs
+  if (level.hardware?.includes('dock')) out.dock = true
+  else delete out.dock
   return out
 }
 

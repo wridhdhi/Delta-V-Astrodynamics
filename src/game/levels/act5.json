@@ -1,0 +1,97 @@
+{
+  "act": "V",
+  "title": "Meeting Up",
+  "chapter": "9",
+  "levels": [
+    {
+      "id": "5.1",
+      "name": "Catch-up",
+      "brief": "Drop into a faster orbit and let the target come to you.",
+      "text": "Outpost station is 30° ahead of Relay-1 on the same 400 km circle. Speeding up would raise the orbit and slow it down. Brake instead: a lower orbit has a shorter period, so every revolution the chaser gains on the station. N revolutions later, back at the burn point, burn the same amount the other way and the chaser sits 2 km behind the station. Relay-1 now carries four translation RCS quads (16 × 440 N). Pick N in the Design view: fewer revolutions dip deeper and cost more.",
+      "goal": { "type": "rendezvous", "rangeMaxM": 1000, "speedMaxMs": 1, "withinS": 60000 },
+      "start": { "type": "orbit", "altitudeKm": 400, "inclinationDeg": 51.6, "satelliteOnly": true },
+      "hardware": ["sat", "rcs"],
+      "rendezvous": {
+        "mode": "phasing",
+        "target": { "name": "Outpost", "altitudeKm": 400, "leadDeg": 30 },
+        "holdM": [0, -2000, 0],
+        "phasing": { "minRevs": 3, "maxRevs": 8, "defaultRevs": 4, "burnAtS": 600 }
+      },
+      "lossAllowanceKmS": 0.005,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": ["rcs-on", "rcs-off", "rcs-on", "rcs-off", "arrival"],
+      "secondStar": { "metric": "rangeM", "max": 300, "label": "within 300 m of the hold point" },
+      "precision": { "metric": "dvOverIdealPct", "max": 3, "label": "Δv within 3% of the ideal for your N" }
+    },
+    {
+      "id": "5.2",
+      "name": "Lambert",
+      "brief": "Pick when to leave and how long to fly: one orbit joins the two points.",
+      "text": "Relay-1 is on a 300 km circle; Outpost is 120 km higher and 6° ahead. Two positions and the time between them fix one orbit: Lambert's problem. The game solves it for every departure time and flight time and draws the Δv as a porkchop map. Pick a cell. The burn puts the chaser on that orbit, a trim at half way cleans it up, and a second burn stops it 500 m behind the station. The cheapest cell is close to a Hohmann transfer.",
+      "goal": { "type": "rendezvous", "rangeMaxM": 500, "speedMaxMs": 0.5, "withinS": 12000 },
+      "start": { "type": "orbit", "altitudeKm": 300, "inclinationDeg": 51.6, "satelliteOnly": true },
+      "hardware": ["sat", "rcs"],
+      "rendezvous": {
+        "mode": "lambert",
+        "target": { "name": "Outpost", "altitudeKm": 420, "leadDeg": 6 },
+        "holdM": [0, -500, 0],
+        "lambert": { "departMinS": 300, "departMaxS": 5400, "defaultDepartS": 600, "tofMinS": 1200, "tofMaxS": 4200, "defaultTofS": 2400 }
+      },
+      "lossAllowanceKmS": 0.005,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": ["rcs-on", "rcs-off", "rcs-on", "rcs-off", "arrival"],
+      "secondStar": { "metric": "rangeM", "max": 100, "label": "within 100 m of the hold point" },
+      "precision": { "metric": "dvOverIdealPct", "max": 5, "label": "Δv within 5% of the porkchop minimum" }
+    },
+    {
+      "id": "5.3",
+      "name": "Noisy Eyes",
+      "brief": "Steer by a sensor you cannot fully trust.",
+      "text": "Relay-1 is 5 km behind Outpost and 600 m below it. Ground tracking hands over the target's position to about 300 m. Now the chaser's own sensor measures range and two angles every 10 s, each with noise. A Kalman filter blends each fix with its prediction, and its covariance ellipse shrinks. The transfer burn aims at the estimate, not the truth. Burn early and the aim is blurry; burn late and the transfer costs more. Arrive 200 m behind the station 70 minutes after the start.",
+      "goal": { "type": "rendezvous", "rangeMaxM": 50, "speedMaxMs": 0.05, "withinS": 6000 },
+      "start": { "type": "orbit", "altitudeKm": 420, "inclinationDeg": 51.6, "satelliteOnly": true },
+      "hardware": ["sat", "rcs"],
+      "rendezvous": {
+        "mode": "nav",
+        "target": { "name": "Outpost", "altitudeKm": 420 },
+        "startRel": { "r": [-600, -5000, 0], "v": [0, 1.017, 0] },
+        "holdM": [0, -200, 0],
+        "nav": {
+          "seed": 5301,
+          "sensor": { "rangeSigma": 2, "rangeFrac": 0.002, "angleSigma": 0.002, "period": 10, "maxRange": 10000 },
+          "sigmaPos": [100, 300, 100],
+          "sigmaVel": [0.2, 0.2, 0.2],
+          "burnMinS": 20,
+          "burnMaxS": 2400,
+          "defaultBurnS": 60,
+          "arriveS": 4200
+        }
+      },
+      "lossAllowanceKmS": 0.002,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": ["first-fix", "rcs-on", "rcs-off", "rcs-on", "rcs-off", "arrival"],
+      "secondStar": { "metric": "rangeM", "max": 15, "label": "within 15 m of the hold point" },
+      "precision": { "metric": "dvOverIdealPct", "max": 50, "label": "Δv within 50% of the cheapest transfer" }
+    },
+    {
+      "id": "5.4",
+      "name": "Soft Dock",
+      "brief": "The last 200 m, in the station's own frame.",
+      "text": "Relay-1 holds 200 m behind Outpost's docking port on V-bar, the line along the orbit. In the station's frame the Clohessy–Wiltshire equations rule: moving forward pushes the chaser up by 2nẏ, so the quads hold it on the line all the way in. Contact limits: closing 0.03–0.15 m/s, offset under 0.1 m, tilt under 2°. Pick the approach speed in the Design view, or fly it yourself with the translation keys (Y/N fore and aft, U/M up and down, O/L left and right).",
+      "goal": { "type": "rendezvous", "rangeMaxM": 1, "speedMaxMs": 0.15, "withinS": 3600 },
+      "start": { "type": "orbit", "altitudeKm": 420, "inclinationDeg": 51.6, "satelliteOnly": true },
+      "hardware": ["sat", "rcs", "dock"],
+      "rendezvous": {
+        "mode": "dock",
+        "target": { "name": "Outpost", "altitudeKm": 420 },
+        "startRel": { "r": [0, -251.9, 0], "v": [0, 0, 0] },
+        "dock": { "minMs": 0.05, "maxMs": 0.5, "defaultMs": 0.2 }
+      },
+      "lossAllowanceKmS": 0.001,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": ["approach", "contact"],
+      "secondStar": { "metric": "lateralM", "max": 0.05, "label": "ports within 5 cm at contact" },
+      "precision": { "metric": "rcsFuelKg", "max": 0.8, "label": "under 0.8 kg of RCS propellant" }
+    }
+  ]
+}

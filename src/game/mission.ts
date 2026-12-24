@@ -54,6 +54,10 @@ export interface GoalCheck {
   /** Landing: standing on its legs (they took the touchdown), and on the pad. */
   landed?: boolean
   pad?: boolean
+  /** Rendezvous: inside the range of the aim point, slow enough relative to it; docking: latched. */
+  range?: boolean
+  relSpeed?: boolean
+  docked?: boolean
   met: boolean
 }
 
@@ -76,6 +80,8 @@ export interface GoalContext {
   entry?: { peakG: number; heatLoad: number; splashSpeed: number | null; miss: number | null }
   /** Landing: standing on its legs, and the touchdown point to the pad's centre, m (null until down). */
   landing?: { landed: boolean; miss: number | null }
+  /** Rendezvous: distance and relative speed to the aim point, m and m/s; docking: latched (null: not a docking level). */
+  rendezvous?: { range: number; speed: number; docked: boolean | null }
 }
 
 /** |a − b| for angles, deg, in [0, 180]. */
@@ -118,6 +124,13 @@ export function checkGoal(el: OrbitElements, goal: LevelGoal, ctx: GoalContext):
     const landed = x !== undefined && x.landed
     const pad = landed && x.miss !== null && x.miss <= goal.padRadiusM
     return { landed, pad, met: pad }
+  }
+  if (goal.type === 'rendezvous') {
+    const x = ctx.rendezvous
+    if (x && x.docked !== null) return { docked: x.docked, met: x.docked }
+    const range = x !== undefined && x.range <= goal.rangeMaxM
+    const relSpeed = x !== undefined && x.speed <= goal.speedMaxMs
+    return { range, relSpeed, met: range && relSpeed }
   }
   if (goal.type === 'altitude') {
     const target = goal.altitudeKm * 1000
@@ -180,6 +193,12 @@ export type FailReason =
   | 'crash-landing'
   | 'stopped-high'
   | 'off-pad'
+  | 'rv-miss'
+  | 'rv-time'
+  | 'collision'
+  | 'hard-dock'
+  | 'soft-dock'
+  | 'misaligned'
 
 export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   impact: { title: 'Vehicle lost on impact', text: 'The vehicle hit the ground.' },
@@ -251,6 +270,30 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'Down off the pad',
     text: 'The booster stood up on its legs, but outside the pad. The boostback aims where it will come down, the grid fins walk that point onto the pad on the way down, and the landing burn tilts to take out the last of the miss: lit too low, it has no time to.',
   },
+  'rv-miss': {
+    title: 'Missed the target',
+    text: 'The plan is flown and the chaser is not at the aim point. Its distance or its speed relative to the target is over the limit. A small error in the first burn grows along the transfer.',
+  },
+  'rv-time': {
+    title: 'Not there in time',
+    text: 'The time limit ran out before the chaser reached the aim point.',
+  },
+  collision: {
+    title: 'Collision',
+    text: 'The chaser passed within 5 m of the target faster than 1 m/s.',
+  },
+  'hard-dock': {
+    title: 'Docked too hard',
+    text: 'The ports met faster than 0.15 m/s. The latches cannot take the shock and the craft bounce apart. Slow down over the last metres.',
+  },
+  'soft-dock': {
+    title: 'Too soft to latch',
+    text: 'The ports met slower than 0.03 m/s. The capture latches need a small push to close.',
+  },
+  misaligned: {
+    title: 'Ports misaligned',
+    text: 'The ports met off the centre line (more than 0.1 m) or tilted (more than 2°). Null the sideways drift before the last metres.',
+  },
   losses: {
     title: 'Losses over the limit',
     text: 'Gravity, drag and steering losses passed the level limit. Climb out of the thick air sooner, and turn with the velocity, not across it.',
@@ -282,6 +325,8 @@ export interface PrecisionInput {
   entry?: { peakG: number; heatLoadPct: number; canopyG: number; splashMs: number | null; missKm: number | null } | null
   /** Landing read-outs (null: not a landing level; each null until down). */
   landing?: { missM: number | null; landingFuelKg: number | null; touchdownMs: number | null } | null
+  /** Rendezvous read-outs (null: not a rendezvous level): distance to the aim point, m; RCS propellant, kg; port offset at contact, m (null: no contact). */
+  rendezvous?: { rangeM: number; fuelKg: number; lateralM: number | null } | null
 }
 
 export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
@@ -322,6 +367,12 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
       return x.landing?.landingFuelKg ?? Infinity
     case 'touchdownMs':
       return x.landing?.touchdownMs ?? Infinity
+    case 'rangeM':
+      return x.rendezvous?.rangeM ?? Infinity
+    case 'rcsFuelKg':
+      return x.rendezvous?.fuelKg ?? Infinity
+    case 'lateralM':
+      return x.rendezvous?.lateralM ?? Infinity
   }
 }
 

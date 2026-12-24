@@ -61,7 +61,9 @@ export function MissionCard({ hud }: { hud: FlightHud }) {
           )}
         </p>
       )}
-      {hud.landing ? (
+      {hud.rendezvous ? (
+        <RendezvousRows hud={hud} />
+      ) : hud.landing ? (
         <LandingRows hud={hud} />
       ) : hud.entry ? (
         <EntryRows hud={hud} />
@@ -267,8 +269,51 @@ function LandingRows({ hud }: { hud: FlightHud }) {
   )
 }
 
+/** Act V: range to the target and the aim point, the filter or the ports, relative speed and the RCS propellant. */
+function RendezvousRows({ hud }: { hud: FlightHud }) {
+  const rv = hud.rendezvous!
+  const d = rv.dock
+  const nav = rv.nav
+  const r = hud.result
+  return (
+    <>
+      <Row label={`Range to ${rv.targetName}`} value={`${fmtDist(rv.range)} · ${rv.rangeRate >= 0 ? 'opening' : 'closing'} ${Math.abs(rv.rangeRate).toFixed(rv.range < 10_000 ? 2 : 1)} m/s`}>
+        <ProgressLine value={rv.range > 0 ? 1 - Math.min(1, Math.log10(Math.max(1, rv.range)) / 7) : 1} tone={r?.outcome === 'success' ? 'emerald' : 'ink'} />
+      </Row>
+      {d ? (
+        <Row label={d.contact ? (d.contact.captured ? 'Docked · latched' : 'Contact · no capture') : 'Port gap · closing'} value={d.contact ? `${d.contact.closing.toFixed(3)} m/s · ${(d.contact.lateral * 100).toFixed(1)} cm · ${d.contact.angleDeg.toFixed(2)}°` : `${fmtDist(Math.max(0, d.gap))} · ${d.closing.toFixed(3)} m/s · off ${(d.lateral * 100).toFixed(1)} cm`} warn={d.contact !== null && !d.contact.captured}>
+          <ProgressLine value={d.contact ? 1 : 1 - Math.min(1, Math.max(0, d.gap) / 200)} tone={d.contact?.captured ? 'emerald' : d.closing > d.limits.closingMax && d.gap < 10 ? 'red' : 'ink'} />
+        </Row>
+      ) : nav ? (
+        <Row label={`Estimate · ${nav.count} fixes`} value={`σ ${nav.sigmaPos.toFixed(1)} m · ${(nav.sigmaVel * 100).toFixed(1)} cm/s`}>
+          <ProgressLine value={1 - Math.min(1, Math.log10(Math.max(1, nav.sigmaPos)) / 3)} tone={nav.sigmaPos < rv.rangeMax ? 'emerald' : 'ink'} />
+        </Row>
+      ) : null}
+      {d ? (
+        <Row label="Contact limits" value={`${d.limits.closingMin}–${d.limits.closingMax} m/s · < ${d.limits.lateralMax * 100} cm · < ${d.limits.angleMaxDeg}°`}>
+          <ProgressLine value={Math.min(1, Math.max(0, d.closing) / d.limits.closingMax)} tone={d.closing > d.limits.closingMax && d.gap < 10 ? 'red' : d.closing >= d.limits.closingMin && d.closing <= d.limits.closingMax ? 'emerald' : 'ink'} />
+        </Row>
+      ) : (
+        <Row label={`Hold point · ≤ ${fmtDist(rv.rangeMax)}, ${rv.speedMax} m/s`} value={`${fmtDist(rv.toHold)} · ${rv.mode === 'phasing' ? `${rv.phaseDeg.toFixed(2)}° ahead` : `${rv.speedToHold.toFixed(rv.speedToHold < 10 ? 3 : 1)} m/s`}`}>
+          <ProgressLine value={rv.toHold <= rv.rangeMax ? 1 : 1 - Math.min(1, Math.log10(rv.toHold / rv.rangeMax) / 4)} tone={rv.toHold <= rv.rangeMax ? 'emerald' : 'ink'} />
+        </Row>
+      )}
+      <Row label="RCS propellant" value={`${rv.rcsUsed.toFixed(2)} kg used · ${rv.fuelLeft.toFixed(1)} kg left`}>
+        <ProgressLine value={rv.fuelLeft / Math.max(1e-9, rv.fuelLeft + rv.rcsUsed)} tone={rv.burning ? 'orange' : 'ink'} />
+      </Row>
+    </>
+  )
+}
+
 /** The plan autopilot's next burn, in place of the brief while it waits or burns. */
 function planLine(hud: FlightHud): string | null {
+  const rv = hud.rendezvous
+  if (rv) {
+    if (hud.result || !rv.next) return rv.manual ? 'RCS by hand · Y/N fore-aft · U/M up-down · O/L sideways' : null
+    if (rv.burning) return `${rv.next} · burning${rv.vgo !== null ? ` · ${rv.vgo.toFixed(2)} m/s to go` : ''}`
+    if (rv.nextAt !== null) return `${rv.next} in ${fmtClock(Math.max(0, rv.nextAt - hud.t))}${rv.vgo !== null ? ` · Δv ${rv.vgo.toFixed(rv.vgo < 10 ? 2 : 1)} m/s` : ''}`
+    return rv.next
+  }
   const p = hud.plan
   if (!p || p.index >= p.total || hud.result) return null
   const head = `Burn ${p.index + 1}/${p.total} ${p.at}`

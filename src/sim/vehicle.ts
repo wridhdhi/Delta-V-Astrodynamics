@@ -8,6 +8,7 @@
 import { BOOSTER } from './booster'
 import { G0 } from './constants'
 import { CD, ENGINES, PAYLOADS, SLOTS, type EngineId, type EngineSpec, type PayloadId } from './parts'
+import { DOCK, RCS } from './rcs'
 
 export type StageId = 'boosters' | 's1' | 's2' | 'kick' | 'sat'
 export const STAGE_IDS: readonly StageId[] = ['boosters', 's1', 's2', 'kick', 'sat']
@@ -34,6 +35,10 @@ export interface VehicleConfig {
   retro?: { fuelFraction: number }
   /** Landing legs and grid fins on Stage 1 (Act IV · 4.4): it flies home and lands. Their mass rides on Stage 1. */
   legs?: boolean
+  /** Translation RCS quads on the satellite (Act V): 4 × 4 × 440 N, fed from its hydrazine tank. Their mass rides on the payload. */
+  rcs?: boolean
+  /** A docking port on the satellite's top face (Act V). */
+  dock?: boolean
 }
 
 export const DEFAULT_VEHICLE: VehicleConfig = {
@@ -107,7 +112,7 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
   return {
     config,
     payloadName: PAYLOADS[config.payloadId].name,
-    payloadMass: PAYLOADS[config.payloadId].mass,
+    payloadMass: PAYLOADS[config.payloadId].mass + (config.rcs ? RCS.dryMass : 0) + (config.dock ? DOCK.mass : 0),
     fairingMass: SLOTS.fairing.mass,
     coreCdA: CD * discArea(SLOTS.s1.diameter),
     s1: makeStage('s1', s1Eng, SLOTS.s1.engineCount, SLOTS.s1.tankDry + (config.legs ? BOOSTER.legsMass : 0),

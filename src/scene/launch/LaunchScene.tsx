@@ -15,6 +15,7 @@ import { placeLabel } from './labels'
 import { copyMainCamera, lightFromCamera } from './frames'
 import { CameraRig, FlightDriver } from './LaunchRig'
 import { Planet } from './Planet'
+import { RendezvousLines, TargetStation } from './Rendezvous'
 import { RocketModel } from './RocketModel'
 import { padMaterial, stackExtent } from './rocketParts'
 import { Sky } from './Sky'
@@ -45,12 +46,14 @@ export function LaunchScene() {
       <CameraRig />
       <Planet />
       <Trajectories />
+      <RendezvousLines />
       <GridLabels />
       <Hud renderPriority={RENDER_OVERLAY}>
         <OverlayLights />
         <GroundCues />
         <Pad />
         <FlyingRocket />
+        <TargetStation />
         <AttitudeRings />
         <Smoke />
         <DebrisField />

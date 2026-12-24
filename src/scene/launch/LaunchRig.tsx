@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { directionToDisplay, toDisplay } from '@/game/flightMath'
 import { keyboard } from '@/input/controller'
 import { DEG } from '@/sim/constants'
+import { DOCK } from '@/sim/rcs'
 import type { PilotInput } from '@/sim/simulation'
 import { cross3, dot3, normalize3, quatMul, reject3, rotateAxis3, vec3, type Quat, type Vec3 } from '@/sim/vec3'
 import { ALTITUDE_EXAGGERATION, useFlight } from '@/store/flight'
@@ -33,6 +34,8 @@ function pilotInput(): PilotInput {
     pitch: axis('pitch.up', 'pitch.down'),
     yaw: axis('yaw.right', 'yaw.left'),
     roll: axis('roll.right', 'roll.left'),
+    // Act V: translation RCS, [fore, up, right].
+    translate: [axis('translate.fore', 'translate.aft'), axis('translate.up', 'translate.down'), axis('translate.right', 'translate.left')],
   }
 }
 
@@ -104,6 +107,7 @@ export function CameraRig() {
     h: vec3(),
     n: vec3(),
     lo: vec3(),
+    tg: vec3(),
     cr: vec3(),
     cu: vec3(),
     cb: vec3(),
@@ -167,6 +171,8 @@ export function CameraRig() {
     view.magnify = view.sDisp / S_TRUE
     const { bottom, top } = stackExtent(s, sess.spec.kick !== null)
     view.stackLength = top - bottom
+    // Act V: the magnified chaser grows about its docking port, so the port sits where it truly is (the station grows about its own).
+    if (sess.rv) for (let i = 0; i < 3; i++) view.nozzle[i] = view.nozzle[i]! + view.axis[i]! * (DOCK.portStation / S_TRUE) * (S_TRUE - view.sDisp)
     const mid = ((top + bottom) / 2) * view.sDisp
     for (let i = 0; i < 3; i++) view.centre[i] = view.nozzle[i]! + view.axis[i]! * mid
 
@@ -206,6 +212,13 @@ export function CameraRig() {
     // Focus: rocket centre → planet centre; lifted above the dock.
     const lift = FOCUS_LIFT_PX * view.mPerPx
     for (let i = 0; i < 3; i++) view.anchor[i] = view.centre[i]! * (1 - far) - view.up[i]! * lift
+    // Act V: while the target is within a few view heights, the focus moves half way to it, so both craft are framed.
+    if (sess.rv && s.target) {
+      toDisplay(s.target.r, view.k, v.tg)
+      const d = Math.hypot(v.tg[0] - view.centre[0]!, v.tg[1] - view.centre[1]!, v.tg[2] - view.centre[2]!)
+      const w = 0.5 * (1 - smoothstep(1.5, 4, d / view.H)) * (1 - far)
+      for (let i = 0; i < 3; i++) view.anchor[i] = view.anchor[i]! + (v.tg[i]! - view.centre[i]!) * w
+    }
     view.ready = true
 
     const aspect = width / height

@@ -1,6 +1,7 @@
 import { forwardRef, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { pressureRatio } from '@/sim/atmosphere'
 import { chuteInflation } from '@/sim/capsule'
 import { useFlight } from '@/store/flight'
@@ -57,6 +58,24 @@ const LEG = { hingeY: 0.34, length: 0.9, deployed: (114 * Math.PI) / 180 }
 const LEG_ANGLES = [0.25, 0.75, 1.25, 1.75].map((k) => k * Math.PI)
 const FIN_ANGLES = [0, 0.5, 1, 1.5].map((k) => k * Math.PI)
 const legGeometry = () => new THREE.BoxGeometry(0.045, LEG.length, 0.045).translate(0, LEG.length / 2, 0)
+/** Act V: four RCS quad blocks at mid-height on the satellite's sides (model units). */
+function rcsQuadsGeometry(): THREE.BufferGeometry {
+  const y = DIM.sat.y0 + DIM.sat.h * 0.55
+  const o = DIM.sat.w / 2 + 0.012
+  const parts = [
+    [o, 0],
+    [-o, 0],
+    [0, o],
+    [0, -o],
+  ].map(([x, z]) => new THREE.BoxGeometry(0.024, 0.05, 0.024).translate(x!, y, z!))
+  return mergeGeometries(parts)!
+}
+
+/** Act V: the docking port ring on the satellite's nose (its face at LAYOUT.payload.top + 0.4 m). */
+function dockPortGeometry(): THREE.BufferGeometry {
+  return new THREE.CylinderGeometry(0.055, 0.07, 0.04, 20).translate(0, DIM.sat.y0 + DIM.sat.h + 0.02, 0)
+}
+
 const finGeometry = () => new THREE.BoxGeometry(0.17, 0.13, 0.018).translate(0.085, 0, 0)
 
 /**
@@ -71,6 +90,9 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
   const lift = satLift(kickFitted)
   const capsule = session?.config.payloadId === 'capsule'
   const legsFitted = Boolean(session?.config.legs)
+  // Act V: four translation quads round Relay-1's body, and a docking port on its nose.
+  const rcsFitted = Boolean(session?.config.rcs)
+  const dockFitted = Boolean(session?.config.dock)
 
   const inner = useRef<THREE.Group>(null)
   const boosters = useRef<THREE.Group>(null)
@@ -266,6 +288,8 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
             <>
               <mesh geometry={geoms.satBody()} material={clayMaterial} />
               <mesh geometry={geoms.satPanels()} material={panelMaterial} />
+              {rcsFitted && <mesh geometry={geo('fl-rcs-quads', rcsQuadsGeometry)} material={hardwareMaterial} />}
+              {dockFitted && <mesh geometry={geo('fl-dock-port', dockPortGeometry)} material={hardwareMaterial} />}
             </>
           )}
           <mesh ref={satFlame} geometry={geoms.flame()} material={flameMaterial} position={[0, DIM.sat.y0, 0]} renderOrder={3} visible={false} />

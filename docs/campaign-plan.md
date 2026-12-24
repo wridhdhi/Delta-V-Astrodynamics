@@ -85,6 +85,12 @@ ascent left.
 - **5.2 Lambert.** Intercept in a fixed time: the two-point boundary problem. The game solves it and shows the solution's Δv.
 - **5.3 Noisy Eyes.** Navigate on noisy range and angle measurements. A Kalman filter's covariance ellipse shrinks as data comes in.
 - **5.4 Soft Dock.** The last 200 m in the target's LVLH frame with the Clohessy–Wiltshire equations. Contact limits: closing 0.03–0.15 m/s, lateral < 0.1 m, angle < 2°.
+- **As built (M10a–d, 2026-12-24).** The chaser is Relay-1 alone in orbit (i 51.6°), with four RCS quads (16 × 440 N, Isp 220 s, 60 kg) fed from its 150 kg hydrazine tank; 5.4 adds a 40 kg docking port. The target "Outpost" flies two-body beside the sim (`SimState.target`). Translation is a continuous duty command (pulse-width averaged); propellant flow is Σ|F|/(Isp·g₀), so the guidance turns the axis onto the burn when more than 0.5 m/s is left. New pure modules: `sim/lambert.ts` (universal variables, bisection on ψ), `sim/cw.ts` (Hill frame, CW propagation and two-impulse targeting), `sim/kalman.ts` (EKF on the target's inertial state, two-body STM, Joseph update, seeded mulberry32 noise), `sim/rcs.ts`; guidance and cards in `game/rendezvous.ts` and `game/rendezvousCards.ts`. Keys: Y/N fore/aft, U/M up/down, O/L left/right (held; duty = throttle, set to 25% at start).
+  - 5.1: target 30° ahead on the same 400 km circle; hold 2 km behind. N revolutions (3–8) on a lower phasing orbit; for N = 4 Need is 108.71 m/s, the flight spends 108.73 m/s and stops 102 m from the hold point on 99 kg (★★ < 300 m, ★★★ within 3% of Need).
+  - 5.2: from 300 km to a target at 420 km, 6° ahead; hold 500 m behind. The porkchop (depart 300–5,400 s × flight 1,200–4,200 s, 46 × 30 cells, refined) has its minimum at 68.49 m/s (depart 2,071 s, 2,751 s in flight); flown there it spends 68.50 m/s and ends 2.7 m off. The default (600 s, 2,400 s) needs 252 m/s and runs the tank dry. Cells within 1e-3 of sin Δν = 0 or with perigee under 150 km are left out.
+  - 5.3: chaser 5 km behind and 600 m below; range σ 2 m + 0.2%, angles σ 2 mrad, a fix every 10 s inside 10 km (seed 5301). The burn aims at the estimate; arrival at T+70:00 is judged on the truth. Burn at T+1:00: 4.7 km miss (rv-miss); at T+25:00: 8.9 m on 1.22 m/s (+39% over the cheapest transfer, 0.87 m/s at T+6:40), ★★★; at T+40:00: 1.78 m/s, ★★ only.
+  - 5.4: ports 200 m apart on V-bar. A PD law on the port's offset (velocity includes ω × arm: the body pitches at the orbit rate) cancels the CW push 2nẏ all the way in and slows to 0.07 m/s for the last 6 m. At 0.2 m/s: contact 0.070 m/s, 1.2 cm, 0.11°, 0.75 kg, 18 min (★★ < 5 cm, ★★★ < 0.8 kg); 0.05 m/s runs out of the hour; 0.5 m/s docks on 1.31 kg. By hand the pilot can latch; ramming at 0.4 m/s is a hard dock.
+  - Simplifications: the filter knows the chaser's own state exactly; no plume impingement, no attitude dynamics for the target (it holds LVLH), contact is a latch test (no contact dynamics). Rails coast only when nothing is thrusting and the craft are more than 20 km apart; close in and on 5.3–5.4 warp stops at 100×. In the scene both craft are drawn at the chaser's magnification, each scaled about its docking port so the ports meet where they truly do.
 
 ### VI · Leaving Home (patched conics)
 - **6.1 Moonshot.** TLI from LEO (≈ 3.13 km/s), SOI switch at 66,100 km, lunar orbit insertion (≈ 0.8 km/s for 100 km).
@@ -143,7 +149,7 @@ a browser pass at 1440 × 900 (60 fps, < 150 draw calls).
 | M8d ✓ | Satellite stage `sat` (hydrazine thrusters), slot goal, phasing planner. Level 3.4 phasing. |
 | M9a–c ✓ | Act IV: Mach, heating, capsule, retro pack, parachutes, splashdown, entry planner, lift guidance. Levels 4.1–4.3. |
 | M9d ✓ | Booster landing: legs, grid fins, 3-of-9 engine relights, 40% throttle floor, impact predictor, landing planner. Level 4.4. |
-| M10a–d | Act V: second vehicle, LVLH, RCS translation, Lambert, Kalman, docking. |
+| M10a–d ✓ | Act V: second vehicle, LVLH, RCS translation, Lambert, Kalman, docking. |
 | M11a–d | Act VI: body abstraction, patched conics, heliocentric view, ion spirals. |
 | M12a–d | Act VII: Moon, Mars, Titan descent; lunar ascent. |
 | M13 | Act VIII perturbations. |

@@ -12,6 +12,7 @@ import { DeltaVCard } from './DeltaVCard'
 import { EntryCard } from './EntryCard'
 import { LandingCard } from './LandingCard'
 import { PartsCard } from './PartsCard'
+import { RendezvousCard } from './RendezvousCard'
 import { StackCard } from './StackCard'
 
 const MODES: { id: ViewMode; label: string }[] = [
@@ -26,7 +27,7 @@ export function DesignHud() {
   const save = useDesign((s) => s.save)
   const planner = useApp((s) => {
     const l = getLevel(s.levelId)
-    return l.biElliptic ? 'transfer' : l.phasing ? 'phasing' : l.goal.type === 'entry' ? 'entry' : l.goal.type === 'landing' ? 'landing' : null
+    return l.rendezvous ? 'rendezvous' : l.biElliptic ? 'transfer' : l.phasing ? 'phasing' : l.goal.type === 'entry' ? 'entry' : l.goal.type === 'landing' ? 'landing' : null
   })
 
   const autosize = () => {
@@ -51,6 +52,8 @@ export function DesignHud() {
         <EntryCard onSave={save} />
       ) : planner === 'landing' ? (
         <LandingCard onSave={save} />
+      ) : planner === 'rendezvous' ? (
+        <RendezvousCard onSave={save} />
       ) : (
         <AutosizeCard onAutosize={autosize} onSave={save} />
       )}

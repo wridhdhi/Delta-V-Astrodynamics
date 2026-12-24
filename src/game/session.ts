@@ -26,6 +26,7 @@ import { DAY, driftDegPerDay, geostationaryRadius, longitudeDeg, lonDiffDeg, pha
 import { closestPass, groundDistance, signedMiss, type GroundPoint, type Pass } from './groundTrack'
 import { keplerCard, type KeplerCard, type KeplerContext } from './kepler'
 import { padMissM, stagingSnapshot } from './landingPlan'
+import { RendezvousFlight, rendezvousStart, type RendezvousFlown } from './rendezvous'
 import {
   flyableInclinationDeg,
   goalAltitude,
@@ -155,6 +156,8 @@ export interface FlightResult {
   entry: EntryFlown | null
   /** Landing levels: the booster's way home (see LandingFlown). */
   landing: LandingFlown | null
+  /** Rendezvous levels (Act V): the meeting as flown (see RendezvousFlown). */
+  rendezvous: RendezvousFlown | null
   stars: StarResult
 }
 
@@ -258,6 +261,12 @@ export const RAIL_LABELS: Partial<Record<SimEventType, string>> = {
   'entry-burn': 'Entry burn',
   'landing-burn': 'Landing burn',
   touchdown: 'Touchdown',
+  'rcs-on': 'RCS burn',
+  'rcs-off': 'RCS cut',
+  'first-fix': 'First fix',
+  arrival: 'Arrival',
+  approach: 'Approach',
+  contact: 'Contact',
 }
 
 /** A level's rail from its event list: a repeated type becomes its 2nd, 3rd … occurrence ("SECO 2"). */
@@ -428,6 +437,8 @@ export class FlightSession {
   readonly debris: DebrisOrbit | null = null
   readonly crossRadius: number = 0
   readonly prediction: PredictionState = { lockedMet: null, workingShown: false, crossingMet: null }
+  /** Rendezvous level (Act V): the target and the guidance that meets it. */
+  readonly rv: RendezvousFlight | null = null
 
   constructor(config: VehicleConfig, level: LevelMeta, opts: FlightSessionOptions = {}) {
     // The level decides what flies: Stage 2's residual load, the hardware on top.
@@ -465,7 +476,7 @@ export class FlightSession {
     this.breakpointsOn = opts.breakpoints ?? true
     if (level.start) {
       // Parking orbit: circular, the vehicle at its ascending node.
-      const { r, v } = startState(level.start, this.sim.env.mu)
+      const { r, v } = level.rendezvous ? rendezvousStart(level, this.sim.env.mu).chaser : startState(level.start, this.sim.env.mu)
       this.sim.startInOrbit(r, v, level.start.satelliteOnly === true ? 'none' : level.hardware?.includes('capsule') ? 'kick' : 'stage2')
       this.liftoffR[0] = r[0]
       this.liftoffR[1] = r[1]
@@ -479,6 +490,7 @@ export class FlightSession {
     } else {
       this.sim.padPosition(0, this.liftoffR)
     }
+    if (level.rendezvous && level.start) this.rv = new RendezvousFlight(level, this.sim, this.planChoice)
     if (this.autopilot.profile === 'plan' && !opts.autopilot?.plan) this.autopilot.plan = planFor(level, this.sim.env.mu, this.planChoice)
     const g = level.goal
     if (g.type === 'groundtrack') {
@@ -502,12 +514,15 @@ export class FlightSession {
     const banking = input.roll !== 0 && this.sim.capsuleMode() && this.sim.altitude < ATMOSPHERE_TOP
     if (input.pitch !== 0 || input.yaw !== 0 || banking) this.takeControl()
     // On rails nothing can push the vehicle: an RCS input drops warp back to stepped flight.
-    const rcs = input.pitch !== 0 || input.yaw !== 0 || input.roll !== 0
+    const tr = input.translate
+    const rcs = input.pitch !== 0 || input.yaw !== 0 || input.roll !== 0 || (this.rv !== null && tr !== undefined && (tr[0] !== 0 || tr[1] !== 0 || tr[2] !== 0))
     if (rcs && this.warp > RAILS_ABOVE) this.warp = MAX_WARP_VACUUM
     if (this.warp > RAILS_ABOVE) return this.coastFrame(Math.min(Math.max(frameSeconds, 0), this.clock.maxFrame) * this.warp)
     return this.clock.advance(frameSeconds, this.warp, (dt) => {
       autopilotStep(this.sim, this.autopilot, this.mem)
+      this.rv?.beforeStep(dt, input)
       this.sim.step(dt, input)
+      this.rv?.afterStep()
       this.record()
       this.scanEvents()
       this.judge()
@@ -521,6 +536,8 @@ export class FlightSession {
    */
   maxWarp(): number {
     let w = this.sim.maxWarp()
+    // Rendezvous: stepped (guidance and sensor every step) close in, during burns too.
+    if (this.rv) w = this.rv.maxWarp(w)
     const t = this.sim.state.t
     const pw = this.passWatch
     if (pw && !pw.done && t >= pw.t1 - 1 && t <= pw.t2) w = Math.min(w, RAILS_ABOVE)
@@ -542,6 +559,7 @@ export class FlightSession {
     const t = this.sim.state.t
     let at = Infinity
     if (this.autopilotFlying && this.mem.phase === 'wait') at = Math.min(at, this.mem.nextBurnAt)
+    if (this.rv) at = Math.min(at, this.rv.nextEvent())
     const pw = this.passWatch
     if (pw && t < pw.t1) at = Math.min(at, pw.t1)
     if (this.debris && this.prediction.crossingMet === null) {
@@ -582,6 +600,7 @@ export class FlightSession {
       this.warp = MAX_WARP_VACUUM
       return 0
     }
+    this.rv?.afterCoast()
     this.record()
     this.scanEvents()
     this.judge()
@@ -696,6 +715,7 @@ export class FlightSession {
     const start = this.level.start
     if (g.type === 'entry') return { entry: { gMax: g.gMax, heatBudgetMJ: g.heatLoadMaxMJ } }
     if (g.type === 'landing') return { landing: { padRadiusM: g.padRadiusM } }
+    if (this.rv) return { rendezvous: this.rv }
     if (!start) return {}
     if (g.type === 'groundtrack' && this.passWatch) {
       const r0 = R_EARTH + start.altitudeKm * 1000
@@ -761,6 +781,7 @@ export class FlightSession {
         entry: { peakG: s.capsule.peakG, heatLoad: s.capsule.heatLoad, splashSpeed: s.capsule.splashSpeed, miss: this.splashMiss() },
       }),
       ...(this.level.goal.type === 'landing' && { landing: { landed: s.booster.landed, miss: this.padMiss() } }),
+      ...(this.rv && { rendezvous: { ...this.rv.toHold(), docked: this.rv.mode === 'dock' ? this.rv.contact?.captured === true : null } }),
     })
   }
 
@@ -873,6 +894,7 @@ export class FlightSession {
     if (type === 'entry') return 0
     // Landing: the plan is the landing burn's altitude; the Δv is whatever the way home takes.
     if (type === 'landing') return 0
+    if (this.rv) return this.rv.dvToGoal()
     if (type === 'groundtrack') return this.phasingDvToGoal()
     if (type === 'slot') return this.slotDvToGoal()
     if (type === 'altitude') return hopDeltaVToGoal(this.sim, this.targetAltitude, this.needTotal)
@@ -932,6 +954,11 @@ export class FlightSession {
     if (s.crashed) return this.finish('fail', s.failure === 'breakup' ? 'breakup' : goal.type === 'entry' ? 'hard-landing' : 'impact')
     if (s.aborted) return this.finish('fail', 'abort')
     if (s.landed) return
+    if (this.rv) {
+      const v = this.rv.verdict()
+      if (v) this.finish(v.outcome, v.reason)
+      return
+    }
     const check = this.checkGoal()
     if (goal.type === 'entry') {
       const c = s.capsule
@@ -1026,7 +1053,8 @@ export class FlightSession {
     const slot = this.slotFlown()
     const entry = this.entryFlown()
     const landing = this.landingFlown()
-    const flown = route ?? slot
+    const rendezvous = this.rv ? this.rv.flown() : null
+    const flown = route ?? slot ?? (rendezvous && { dvSpent: rendezvous.dvSpent, ideal: rendezvous.idealDv })
     const precisionInput = {
       dvOverIdealPct: flown ? ((flown.dvSpent - flown.ideal) / flown.ideal) * 100 : null,
       lonErrorDeg: slot ? Math.abs(slot.lonErrorDeg) : null,
@@ -1052,6 +1080,7 @@ export class FlightSession {
         landingFuelKg: landing.landed ? landing.landing.fuel : null,
         touchdownMs: landing.touchdown && landing.landed ? landing.touchdown.vertical : null,
       },
+      rendezvous: rendezvous && { rangeM: rendezvous.rangeM, fuelKg: rendezvous.rcsFuelKg, lateralM: rendezvous.contact ? rendezvous.contact.lateral : null },
     }
     const precision = checkPrecision(this.level.precision, precisionInput)
     // A level may set its own ★★ test in place of the Δv margin (a kick motor burns everything it carries).
@@ -1083,6 +1112,7 @@ export class FlightSession {
       slot,
       entry,
       landing,
+      rendezvous,
       stars: starsFor({ goalMet: success, margin, skipped: this.skipped.size, precisionMet: precision.met, secondMet }),
     }
     // Engines off on a win: the goal holds with them shut down.
@@ -1263,6 +1293,7 @@ export class FlightSession {
   /** Manual pitch or throttle input: the autopilot lets go. */
   takeControl() {
     if (releaseAutopilot(this.autopilot, this.mem)) this.manualTakeovers++
+    if (this.rv?.release()) this.manualTakeovers++
   }
 
   setSas(on: boolean) {

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ArrowRight, Check, RotateCcw, Wrench, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { fmtRel } from './rendezvousFormat'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { FlightHud } from '@/game/hud'
 import { nextLevel } from '@/game/levels'
@@ -89,11 +90,13 @@ export function Debrief({ hud }: { hud: FlightHud }) {
         </ul>
 
         <div className="grid grid-cols-[1fr_auto_auto_20px] gap-x-4 gap-y-1 rounded-xl border border-line px-4 py-3 text-sm tabular-nums">
-          <span className="hud-label">{hud.landing ? 'Return' : hud.entry ? 'Entry' : hop ? 'Flight' : hud.pass ? 'Pass' : hud.predict ? 'Prediction' : hud.slot ? 'Station' : 'Final orbit'}</span>
+          <span className="hud-label">{hud.rendezvous ? 'Meeting' : hud.landing ? 'Return' : hud.entry ? 'Entry' : hop ? 'Flight' : hud.pass ? 'Pass' : hud.predict ? 'Prediction' : hud.slot ? 'Station' : 'Final orbit'}</span>
           <span className="hud-label text-right">Flown</span>
           <span className="hud-label text-right">Goal</span>
           <span />
-          {hud.landing ? (
+          {hud.rendezvous ? (
+            <RendezvousRows hud={hud} r={r} />
+          ) : hud.landing ? (
             <LandingRows hud={hud} r={r} />
           ) : hud.entry ? (
             <EntryRows hud={hud} r={r} />
@@ -141,6 +144,7 @@ export function Debrief({ hud }: { hud: FlightHud }) {
 }
 
 function winTitle(hud: FlightHud, fromOrbit: boolean): string {
+  if (hud.rendezvous) return hud.rendezvous.dock ? `Docked with ${hud.rendezvous.targetName}` : `On station by ${hud.rendezvous.targetName}`
   if (hud.landing) return 'The booster is home'
   if (hud.entry) return hud.entry.target ? `Splashdown by the ${hud.entry.target.name.toLowerCase()}` : 'Splashdown'
   if (hud.target.type === 'altitude') return 'Space reached'
@@ -151,6 +155,11 @@ function winTitle(hud: FlightHud, fromOrbit: boolean): string {
 }
 
 function winText(hud: FlightHud, r: FlightResult): string {
+  if (hud.rendezvous && r.rendezvous) {
+    const v = r.rendezvous
+    if (v.contact) return `The ports met at ${v.contact.closing.toFixed(3)} m/s, ${(v.contact.lateral * 100).toFixed(1)} cm off the line. The latches caught. ${v.rcsFuelKg.toFixed(2)} kg of hydrazine used.`
+    return `Relay-1 holds ${v.rangeM.toFixed(1)} m from the aim point, moving ${v.speedMs.toFixed(3)} m/s relative to ${hud.rendezvous.targetName}. Δv ${v.dvSpent.toFixed(2)} m/s.`
+  }
   if (hud.landing && r.landing) {
     const l = r.landing
     const td = l.touchdown ? ` at ${l.touchdown.vertical.toFixed(1)} m/s` : ''
@@ -212,6 +221,12 @@ function precisionText(p: PrecisionResult): string {
       return Number.isFinite(p.value) ? `${Math.round(p.value).toLocaleString('en-US')} kg in the landing burn` : '—'
     case 'touchdownMs':
       return Number.isFinite(p.value) ? `${p.value.toFixed(2)} m/s at touchdown` : 'not down'
+    case 'rangeM':
+      return Number.isFinite(p.value) ? `${p.value.toFixed(1)} m from the hold point` : '—'
+    case 'rcsFuelKg':
+      return Number.isFinite(p.value) ? `${p.value.toFixed(2)} kg of RCS propellant` : '—'
+    case 'lateralM':
+      return Number.isFinite(p.value) ? `ports ${(p.value * 100).toFixed(1)} cm apart at contact` : 'no contact'
   }
 }
 
@@ -327,6 +342,49 @@ function EntryRows({ hud, r }: { hud: FlightHud; r: FlightResult }) {
       <Row label="Canopy jolt" value={e.canopyG > 0 ? `${e.canopyG.toFixed(2)} g` : '—'} goal={`torn: ${torn}`} ok={undefined} />
       <Row label="Splashdown" value={e.splashMs === null ? '—' : `${e.splashMs.toFixed(2)} m/s`} goal={`≤ ${h.splashMax} m/s`} ok={r.goal?.splash} />
       {t && <Row label={`From the ${t.name.toLowerCase()}`} value={e.miss === null ? '—' : km(e.miss)} goal={`≤ ${km(t.radius)}`} ok={r.goal?.target} />}
+    </>
+  )
+}
+
+/** Act V: the meeting as flown: where the chaser ended, what it spent, and the plan or the contact. */
+function RendezvousRows({ hud, r }: { hud: FlightHud; r: FlightResult }) {
+  const h = hud.rendezvous!
+  const v = r.rendezvous
+  if (!v) return null
+  const c = v.contact
+  const L = h.dock?.limits
+  const over = v.idealDv > 0 ? ((v.dvSpent - v.idealDv) / v.idealDv) * 100 : null
+  const idealLabel = v.mode === 'lambert' ? 'porkchop min' : v.mode === 'nav' ? 'cheapest' : 'ideal'
+  return (
+    <>
+      {c && L ? (
+        <>
+          <Row label="Closing speed" value={`${c.closing.toFixed(3)} m/s`} goal={`${L.closingMin}–${L.closingMax} m/s`} ok={c.closing >= L.closingMin && c.closing <= L.closingMax} />
+          <Row label="Off the centre line" value={`${(c.lateral * 100).toFixed(1)} cm`} goal={`< ${L.lateralMax * 100} cm`} ok={c.lateral <= L.lateralMax} />
+          <Row label="Tilt" value={`${c.angleDeg.toFixed(2)}°`} goal={`< ${L.angleMaxDeg}°`} ok={c.angleDeg <= L.angleMaxDeg} />
+        </>
+      ) : h.dock ? (
+        <Row label="Contact" value="none" goal={`within ${Math.round(h.withinS / 60)} min`} ok={false} />
+      ) : (
+        <>
+          <Row label="To the hold point" value={fmtRel(v.rangeM)} goal={`≤ ${h.rangeMax} m`} ok={r.goal?.range} />
+          <Row label="Speed relative to it" value={`${v.speedMs.toFixed(3)} m/s`} goal={`≤ ${h.speedMax} m/s`} ok={r.goal?.relSpeed} />
+        </>
+      )}
+      <Row label="Δv spent" value={`${v.dvSpent.toFixed(2)} m/s`} goal={`${idealLabel} ${v.idealDv.toFixed(2)}${over !== null ? ` · ${over >= 0 ? '+' : '−'}${Math.abs(over).toFixed(1)}%` : ''}`} ok={undefined} />
+      <Row label="RCS propellant" value={`${v.rcsFuelKg.toFixed(2)} kg`} goal="" ok={undefined} />
+      {v.mode === 'phasing' && <Row label="Revolutions" value={`${v.revs}`} goal="" ok={undefined} />}
+      {v.mode === 'lambert' && <Row label="Left · flew" value={`T+${(v.departS / 60).toFixed(1)} · ${(v.tofS / 60).toFixed(1)} min`} goal={`plan ${v.planDv.toFixed(1)} m/s`} ok={undefined} />}
+      {v.nav && (
+        <Row
+          label="Estimate at the burn"
+          value={v.nav.errorAtBurn === null ? '—' : `${v.nav.errorAtBurn.toFixed(1)} m off`}
+          goal={v.nav.sigmaPosAtBurn === null ? '' : `σ ${v.nav.sigmaPosAtBurn.toFixed(1)} m · ${v.nav.count} fixes`}
+          ok={undefined}
+        />
+      )}
+      {v.mode === 'dock' && <Row label="Approach speed" value={`${v.approachMs.toFixed(2)} m/s`} goal="" ok={undefined} />}
+      <Row label="Closest to the target" value={fmtRel(v.closest)} goal="" ok={undefined} />
     </>
   )
 }

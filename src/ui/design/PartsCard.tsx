@@ -8,6 +8,8 @@ import { ENGINE_ORDER, ENGINES, PAYLOADS, SLOTS, type EngineSpec } from '@/sim/p
 import { currentAct, useApp } from '@/store/app'
 import { useDesign, useFlownConfig, type PartsTab } from '@/store/design'
 import { fmtTonnes } from '../format'
+import { ACT_ORDER } from '@/game/levels'
+import { DOCK, RCS } from '@/sim/rcs'
 
 export function PartsCard() {
   const tab = useDesign((s) => s.partsTab)
@@ -66,6 +68,13 @@ export function PartsCard() {
               sub={`On Stage 1 · legs take ≤ ${BOOSTER.touchdown.vertical} m/s · fins steer the fall · Act IV`}
               inUse={legs}
             />
+          )}
+          {/* Act V hardware. */}
+          {ACT_ORDER.indexOf(act) >= ACT_ORDER.indexOf('V') && (
+            <>
+              <InfoRow title="RCS quads" value={`+${RCS.dryMass} kg`} sub={`${RCS.quads} × ${RCS.perQuad} × ${RCS.thrust} N · Isp ${RCS.isp} s · move without turning · Act V`} inUse={Boolean(flown.rcs)} />
+              <InfoRow title="Docking port" value={`+${DOCK.mass} kg`} sub={`On Relay-1's nose · latches at ${DOCK.closingMin}–${DOCK.closingMax} m/s · Act V`} inUse={Boolean(flown.dock)} />
+            </>
           )}
           <InfoRow title="Solid booster" value={`${fmtTonnes(SLOTS.booster.fuel)} fixed`} sub={`Casing ${fmtTonnes(SLOTS.booster.casingDry)} · burns once, can't stop`} />
         </TabsContent>

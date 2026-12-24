@@ -40,7 +40,7 @@ export function ShortcutSheet() {
           ))}
         </div>
         <p className="text-xs text-muted">
-          Time warp is locked to 1–2× in the atmosphere and 20× while burning; in orbit, engines off with periapsis above the air, it goes to 100× and 1,000× (Kepler’s equation, on rails), dropping back to 20× a minute before the next event. Any RCS input (W A S D Q E or the RCS buttons) also drops warp off the rails. Scroll also zooms.
+          Time warp is locked to 1–2× in the atmosphere and 20× while burning; in orbit, engines off with periapsis above the air, it goes to 100× and 1,000× (Kepler’s equation, on rails), dropping back to 20× a minute before the next event. Any RCS input (W A S D Q E, the RCS buttons, or on Act V the translation keys Y N U M O L) also drops warp off the rails. Translation fires at the throttle setting (Shift / Ctrl) and hands the RCS to you. Scroll also zooms.
         </p>
       </DialogContent>
     </Dialog>

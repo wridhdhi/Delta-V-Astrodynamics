@@ -7,6 +7,7 @@ import { useFlight } from '@/store/flight'
 import { useSkyDark } from '@/scene/launch/skyState'
 import { cn } from '@/lib/utils'
 import { fmtClock, fmtKm, fmtLat, fmtLon } from '../format'
+import { fmtRel } from './rendezvousFormat'
 
 /** Positioned by the scene each frame (translate3d from the top-left corner). */
 const anchor = 'invisible absolute left-0 top-0 will-change-transform'
@@ -56,6 +57,12 @@ export function SceneLabels({ hud }: { hud: FlightHud }) {
         <span className="absolute -left-[6px] -top-[6px] size-3 rounded-full border-2 border-blue bg-white" />
         <span className={cn(apsisText, 'top-2.5 font-semibold text-blue [text-shadow:0_0_3px_#fff,0_0_3px_#fff,0_0_1px_#fff]')}>
           {hud.entry?.target ? `${hud.entry.target.name} · ${fmtKm(hud.entry.target.radius)} km circle` : 'Target'}
+        </span>
+      </div>
+      <div ref={labelRef('station')} className={cn(anchor, 'group')}>
+        <span className="absolute -left-[5px] -top-[5px] size-2.5 border-[1.5px] border-emerald bg-white" />
+        <span className={cn(apsisText, 'top-2.5 font-semibold', dark ? 'text-on-dark' : 'text-emerald')}>
+          {hud.rendezvous ? `${hud.rendezvous.targetName} · ${fmtRel(hud.rendezvous.range)}` : 'Target'}
         </span>
       </div>
       <div ref={labelRef('nodes')}className={cn(anchor, 'whitespace-nowrap text-xs font-medium', dark ? 'text-on-dark' : 'text-ink')}>

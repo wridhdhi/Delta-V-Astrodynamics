@@ -36,6 +36,13 @@ export type ActionId =
   | 'roll.right'
   | 'sas.toggle'
   | 'autopilot.gravityTurn'
+  // translation (Act V: the RCS quads move the craft without turning it)
+  | 'translate.fore'
+  | 'translate.aft'
+  | 'translate.up'
+  | 'translate.down'
+  | 'translate.left'
+  | 'translate.right'
   // time and camera
   | 'warp.down'
   | 'warp.up'
@@ -113,6 +120,14 @@ export const KEYMAP: readonly Binding[] = [
   { action: 'roll.right', key: 'e', mode: 'hold', scope: 'launch', group: 'RCS (attitude)', label: 'Roll right', display: 'E' },
   { action: 'sas.toggle', key: 't', mode: 'press', scope: 'launch', group: 'RCS (attitude)', label: 'SAS on / off', display: 'T' },
   { action: 'autopilot.gravityTurn', key: 'g', mode: 'press', scope: 'launch', group: 'RCS (attitude)', label: 'Gravity-turn autopilot', display: 'G' },
+
+  // Translation (Act V): the duty is the throttle setting
+  { action: 'translate.fore', key: 'y', mode: 'hold', scope: 'launch', group: 'RCS (translation)', label: 'Translate forward (Act V)', display: 'Y' },
+  { action: 'translate.aft', key: 'n', mode: 'hold', scope: 'launch', group: 'RCS (translation)', label: 'Translate back', display: 'N' },
+  { action: 'translate.up', key: 'u', mode: 'hold', scope: 'launch', group: 'RCS (translation)', label: 'Translate up', display: 'U' },
+  { action: 'translate.down', key: 'm', mode: 'hold', scope: 'launch', group: 'RCS (translation)', label: 'Translate down', display: 'M' },
+  { action: 'translate.left', key: 'o', mode: 'hold', scope: 'launch', group: 'RCS (translation)', label: 'Translate left', display: 'O' },
+  { action: 'translate.right', key: 'l', mode: 'hold', scope: 'launch', group: 'RCS (translation)', label: 'Translate right', display: 'L' },
 
   // Time and camera
   { action: 'warp.down', key: ',', mode: 'press', scope: 'launch', group: 'Time & camera', label: 'Time warp down', display: ',' },
