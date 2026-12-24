@@ -137,7 +137,8 @@ export function Rocket({ config, mode, selected, onSelect, callouts = {} }: Rock
   }
 
   // A satellite already on station (3.4): the launcher is long gone; it alone, enlarged to be seen.
-  if (config.sat) {
+  // Act VI: the Pathfinder probe out of its launcher is drawn the same way (its departure stage is not modelled here).
+  if (config.sat || config.payloadId === 'probe') {
     const s = DIM.sat
     return (
       <group {...handlers('payload')}>

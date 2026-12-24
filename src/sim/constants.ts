@@ -38,5 +38,12 @@ export const MAX_WARP_VACUUM = 20
  * days crosses in a minute or two).
  */
 export const MAX_WARP_COAST = 10_000
+/**
+ * Coasting between bodies (patched conics, Act VI): a transfer of months on
+ * rails. 1,000,000×: a day passes in under a tenth of a second.
+ */
+export const MAX_WARP_VOYAGE = 1_000_000
+/** A low-thrust burn (an ion engine, mN of push per tonne) integrated under warp with a step sized to the orbit. */
+export const MAX_WARP_LOW_THRUST = 10_000
 
 export const DEG = Math.PI / 180

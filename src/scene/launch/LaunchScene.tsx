@@ -22,6 +22,7 @@ import { Sky } from './Sky'
 import { Smoke } from './Smoke'
 import { GridLabels } from './GridLabels'
 import { Trajectories } from './Trajectories'
+import { VoyageScene } from './VoyageScene'
 import { behindPlanet, PIP, RENDER_OVERLAY, RENDER_PIP, resetCameraRotation, USER_EL_MAX, view } from './view'
 
 /** Scroll-to-zoom sensitivity (zoom stops per wheel pixel). */
@@ -39,6 +40,9 @@ const DRAG_ROTATE = 0.006
 export function LaunchScene() {
   useWheelZoom()
   useDragRotate()
+  // Act VI: a voyage is drawn about whichever body holds it (VoyageScene); every other level keeps the Earth view.
+  const voyage = useFlight((s) => Boolean(s.session?.level.voyage))
+  if (voyage) return <VoyageScene />
   return (
     <>
       <Sky />

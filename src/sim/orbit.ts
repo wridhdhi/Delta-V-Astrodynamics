@@ -93,6 +93,11 @@ export function elementsFromState(r: Readonly<Vec3>, v: Readonly<Vec3>, mu = MU,
     const M = wrap(E - e * Math.sin(E))
     timeToAp = wrap(Math.PI - M) / n
     timeToPe = wrap(TWO_PI - M) / n
+  } else if (e > 1 && rv < 0) {
+    // A hyperbola on its way in: time to periapsis from the hyperbolic anomaly (M_h = e sinh F − F).
+    const nuIn = nu > Math.PI ? nu - TWO_PI : nu
+    const F = 2 * Math.atanh(Math.sqrt((e - 1) / (e + 1)) * Math.tan(nuIn / 2))
+    timeToPe = -(e * Math.sinh(F) - F) / Math.sqrt(mu / (-a * -a * -a))
   }
 
   const fpa = Math.asin(Math.max(-1, Math.min(1, rv / (rm * Math.sqrt(v2) || 1))))

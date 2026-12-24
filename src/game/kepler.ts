@@ -14,6 +14,7 @@ import { circularSpeed, visViva } from '@/sim/orbit'
 import type { SimEvent, SimEventType, Simulation } from '@/sim/simulation'
 import type { RendezvousFlight } from './rendezvous'
 import { rendezvousCard } from './rendezvousCards'
+import { voyageCard, type VoyageCardContext } from './voyageCards'
 
 export interface KeplerCard {
   type: SimEventType
@@ -60,6 +61,8 @@ export interface KeplerContext {
   landing?: { padRadiusM: number }
   /** Rendezvous (Act V): the guidance flying the meeting (its plan, filter and ports). */
   rendezvous?: RendezvousFlight
+  /** Act VI: a voyage between bodies (its cards live in voyageCards.ts). */
+  voyage?: VoyageCardContext
 }
 
 /** Degrees in [0, 360), with 359.96 shown as 0.0 rather than 360.0. */
@@ -672,6 +675,7 @@ function phasingCard(type: SimEventType, sim: Simulation, ph: NonNullable<Kepler
 }
 
 export function keplerCard(type: SimEventType, sim: Simulation, ev: SimEvent, ctx: KeplerContext = {}): KeplerCard | null {
+  if (ctx.voyage) return voyageCard(type, sim, ev, ctx.voyage, ctx.occurrence ?? 1)
   if (ctx.biElliptic && (type === 'ignition' || type === 'seco' || type === 'relight')) {
     return biEllipticCard(type, sim, ctx.occurrence ?? 1, ctx.biElliptic)
   }

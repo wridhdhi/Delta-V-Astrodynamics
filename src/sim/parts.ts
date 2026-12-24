@@ -17,7 +17,7 @@ export interface EngineSpec {
   mass: number
   solid: boolean
   /** Act in which the engine unlocks. Act I engines start unlocked. */
-  unlockAct: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VIII'
+  unlockAct: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'X'
   note?: string
 }
 
@@ -52,14 +52,14 @@ export const ENGINES: Record<EngineId, EngineSpec> = {
     id: 'hydrolox', name: 'Hydrolox', ispSl: 366, ispVac: 450, thrustVac: 300_000, mass: 650, solid: false, unlockAct: 'II',
   },
   nuclear: {
-    id: 'nuclear', name: 'Nuclear thermal', ispSl: 380, ispVac: 900, thrustVac: 110_000, mass: 2_500, solid: false, unlockAct: 'V',
+    id: 'nuclear', name: 'Nuclear thermal', ispSl: 380, ispVac: 900, thrustVac: 110_000, mass: 2_500, solid: false, unlockAct: 'VI',
   },
   ion: {
-    id: 'ion', name: 'Ion (Hall)', ispSl: 0, ispVac: 1_800, thrustVac: 2, mass: 150, solid: false, unlockAct: 'V',
+    id: 'ion', name: 'Ion (Hall)', ispSl: 0, ispVac: 1_800, thrustVac: 2, mass: 150, solid: false, unlockAct: 'VI',
     note: 'Vacuum only. Newtons of thrust.',
   },
   fusion: {
-    id: 'fusion', name: 'Fusion (fiction)', ispSl: 0, ispVac: 20_000, thrustVac: 500_000, mass: 8_000, solid: false, unlockAct: 'VIII',
+    id: 'fusion', name: 'Fusion (fiction)', ispSl: 0, ispVac: 20_000, thrustVac: 500_000, mass: 8_000, solid: false, unlockAct: 'X',
     note: 'Fiction. Endgame drive.',
   },
 }
@@ -67,7 +67,7 @@ export const ENGINES: Record<EngineId, EngineSpec> = {
 /** Order for the Parts list (by vacuum Isp). */
 export const ENGINE_ORDER: EngineId[] = ['solid', 'akm', 'kerolox', 'keroloxVac', 'hydrolox', 'nuclear', 'ion', 'fusion']
 
-export type PayloadId = 'relay1' | 'capsule'
+export type PayloadId = 'relay1' | 'capsule' | 'probe'
 
 export interface PayloadSpec {
   id: PayloadId
@@ -79,6 +79,8 @@ export const PAYLOADS: Record<PayloadId, PayloadSpec> = {
   relay1: { id: 'relay1', name: 'Relay-1', mass: 1_800 },
   /** The Wren crew capsule (Act IV): blunt body, ablative heat shield, drogue and main parachutes. */
   capsule: { id: 'capsule', name: 'Wren', mass: 3_500 },
+  /** The Pathfinder deep-space probe (Act VI): its own solar arrays, xenon tank and Hall thruster mount. */
+  probe: { id: 'probe', name: 'Pathfinder', mass: 1_500 },
 }
 
 /** Fixed hardware per stage slot. Tank capacity is fixed; the slider sets the fill. */
@@ -92,6 +94,10 @@ export const SLOTS = {
   sat: { thrusters: 4, capacity: 150 },
   /** Retro pack on the capsule's heat shield (in the kick motor's place): motors, case, the most propellant it holds. */
   retro: { motors: 3, caseDry: 60, capacity: 500 },
+  /** Departure stage under the probe (Act VI): one liquid engine (hydrolox or nuclear thermal) that relights; tank structure, the most propellant it holds. */
+  departure: { tankDry: 1_400, capacity: 9_000, diameter: 3.7 },
+  /** The probe's Hall thruster on its xenon tank (part of the probe's dry mass): one thruster, the most xenon it holds. */
+  ion: { thrusters: 1, capacity: 300 },
   fairing: { mass: 1_200 },
 } as const
 

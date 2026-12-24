@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import type { FlightHud, StageRow } from '@/game/hud'
+import { fmtVoyageDistance } from '@/game/voyageHud'
 import { cn } from '@/lib/utils'
 import { TARGET_MARGIN } from '@/store/design'
 import { fmtKms, fmtPct, fmtTonnes } from '../format'
@@ -45,6 +46,8 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
     ? hud.rendezvous.dock?.contact?.captured
       ? { label: 'Docked', dot: 'emerald' as const }
       : { label: 'Chaser', dot: 'ink' as const }
+    : hud.voyage
+    ? { label: `About ${hud.voyage.bodyName}`, dot: hud.voyage.inTargetSoi ? ('emerald' as const) : ('ink' as const) }
     : hud.stages.sat.present
     ? { label: 'In GEO', dot: 'emerald' as const }
     : {
@@ -58,10 +61,12 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
   const kickFitted = hud.stages.kick.present
   // A satellite on station (Act III): only its own thrusters are left.
   const satOnly = hud.stages.sat.present
-  const rows = ROWS.filter((r) => (ld ? r.id === 's1' : en ? r.id === 'kick' : satOnly ? r.id === 'sat' : kickFitted ? r.id === 'kick' || r.id === 's2' : r.id !== 'kick' && r.id !== 'sat'))
+  const vy = hud.voyage
+  const rows = ROWS.filter((r) => (ld ? r.id === 's1' : vy ? r.id === 'kick' || r.id === 'sat' : en ? r.id === 'kick' : satOnly ? r.id === 'sat' : kickFitted ? r.id === 'kick' || r.id === 's2' : r.id !== 'kick' && r.id !== 'sat'))
   // Its budget is tens of m/s: km/s would read 0.04.
-  const dv = (x: number) => (satOnly || en ? x.toFixed(en ? 0 : 1) : fmtKms(x))
-  const unit = satOnly || en ? 'm/s' : 'km/s'
+  const small = (satOnly && !vy) || en
+  const dv = (x: number) => (small ? x.toFixed(en ? 0 : 1) : fmtKms(x))
+  const unit = small ? 'm/s' : 'km/s'
   // A level with its own ★★ test (a kick motor spends all it carries: no margin to keep,
   // and a sized kick sits within a few m/s of the need either side).
   const slack = hud.secondStarLabel ? 5 : 0
@@ -89,7 +94,7 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
           const gone = !row.present || row.status === 'separated'
           const pill = ld && r.id === 's1' && ld.burn ? { label: `${ld.engines}/${ld.engineCount} lit`, tone: 'orange' as const } : stagePill(row, hud.ullage)
           return (
-            <StageLine key={r.id} label={en && r.id === 'kick' ? 'Retro pack' : ld ? 'Stage 1 · booster' : hud.rendezvous && r.id === 'sat' ? 'Hydrazine tank' : r.label} muted={gone} pill={pill}>
+            <StageLine key={r.id} label={vy && r.id === 'kick' ? 'Departure stage' : vy && r.id === 'sat' ? 'Ion engine' : en && r.id === 'kick' ? 'Retro pack' : ld ? 'Stage 1 · booster' : hud.rendezvous && r.id === 'sat' ? 'Hydrazine tank' : r.label} muted={gone} pill={pill}>
               {gone ? (
                 <span className="text-xs text-muted">—</span>
               ) : (
@@ -138,6 +143,8 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
               : hud.peAlt < 0
                 ? 'Perigee below the surface: the air will take it from here'
                 : 'Retro pack: fires on the plan, or with Space'
+          : vy
+          ? `Δv spent ${dv(hud.dvSpent)} ${unit} · ${vy.inTargetSoi ? `inside ${vy.targetName}'s SOI` : `${fmtVoyageDistance(vy.toTarget)} to ${vy.targetName}`}`
           : hud.target.type === 'predict'
           ? 'No burn needed: predict the crossing'
           : goalMet

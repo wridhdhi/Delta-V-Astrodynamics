@@ -508,3 +508,35 @@ export function maxAltitudeForLifetime(
   }
   return 0.5 * (lo + hi)
 }
+
+// ── Simulation hook (Act VI) ─────────────────────────────────────────────
+// A later act pushes a Perturbation onto `sim.perturbations`; Simulation.deriv
+// adds each one's acceleration at every RK4 stage. Rails rule: rails (high
+// warp) run only while every active perturbation is `railsSafe` (negligible
+// over a coast); any other keeps the sim stepped (20× warp at most). An act
+// whose perturbation matters over long coasts (J₂ node drift over days) adds
+// its own secular drift on rails (advanceMeanElementsJ2) rather than marking
+// it railsSafe (see docs/bodies.md).
+
+/** Same signature as AccelFn: r, v relative to the current central body, t sim time (s). */
+export type PerturbationFn = AccelFn
+
+export interface Perturbation {
+  id: string
+  accel: PerturbationFn
+  /** Negligible on rails: high warp may run while it is active (and ignores it). Default false. */
+  railsSafe?: boolean
+}
+
+/** A constant acceleration (tests, a crude thrust model). */
+export function constantAcceleration(id: string, a: Readonly<Vec3>, railsSafe = false): Perturbation {
+  return {
+    id,
+    railsSafe,
+    accel: (_r, _v, _t, out) => {
+      out[0] = a[0]
+      out[1] = a[1]
+      out[2] = a[2]
+    },
+  }
+}

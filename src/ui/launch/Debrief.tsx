@@ -13,6 +13,7 @@ import { useApp } from '@/store/app'
 import { useFlight } from '@/store/flight'
 import { useProgress } from '@/store/progress'
 import { fmtHour, fmtKms, fmtLon, fmtMinSec, fmtSmallMs, formatMET } from '../format'
+import { VoyageDebriefRows } from './VoyageDebrief'
 
 /** After the flight: result, stars and why, final numbers against the goal. */
 export function Debrief({ hud }: { hud: FlightHud }) {
@@ -90,12 +91,14 @@ export function Debrief({ hud }: { hud: FlightHud }) {
         </ul>
 
         <div className="grid grid-cols-[1fr_auto_auto_20px] gap-x-4 gap-y-1 rounded-xl border border-line px-4 py-3 text-sm tabular-nums">
-          <span className="hud-label">{hud.rendezvous ? 'Meeting' : hud.landing ? 'Return' : hud.entry ? 'Entry' : hop ? 'Flight' : hud.pass ? 'Pass' : hud.predict ? 'Prediction' : hud.slot ? 'Station' : 'Final orbit'}</span>
+          <span className="hud-label">{hud.rendezvous ? 'Meeting' : hud.voyage ? 'Voyage' : hud.landing ? 'Return' : hud.entry ? 'Entry' : hop ? 'Flight' : hud.pass ? 'Pass' : hud.predict ? 'Prediction' : hud.slot ? 'Station' : 'Final orbit'}</span>
           <span className="hud-label text-right">Flown</span>
           <span className="hud-label text-right">Goal</span>
           <span />
           {hud.rendezvous ? (
             <RendezvousRows hud={hud} r={r} />
+          ) : hud.voyage ? (
+            <VoyageDebriefRows hud={hud} r={r} />
           ) : hud.landing ? (
             <LandingRows hud={hud} r={r} />
           ) : hud.entry ? (
@@ -145,6 +148,7 @@ export function Debrief({ hud }: { hud: FlightHud }) {
 
 function winTitle(hud: FlightHud, fromOrbit: boolean): string {
   if (hud.rendezvous) return hud.rendezvous.dock ? `Docked with ${hud.rendezvous.targetName}` : `On station by ${hud.rendezvous.targetName}`
+  if (hud.voyage) return hud.voyage.goal.type === 'capture' ? `In orbit about ${hud.voyage.targetName}` : hud.voyage.goal.type === 'flyby' ? `Past ${hud.voyage.targetName}, turned toward the Sun` : `Past ${hud.voyage.targetName}`
   if (hud.landing) return 'The booster is home'
   if (hud.entry) return hud.entry.target ? `Splashdown by the ${hud.entry.target.name.toLowerCase()}` : 'Splashdown'
   if (hud.target.type === 'altitude') return 'Space reached'
@@ -159,6 +163,14 @@ function winText(hud: FlightHud, r: FlightResult): string {
     const v = r.rendezvous
     if (v.contact) return `The ports met at ${v.contact.closing.toFixed(3)} m/s, ${(v.contact.lateral * 100).toFixed(1)} cm off the line. The latches caught. ${v.rcsFuelKg.toFixed(2)} kg of hydrazine used.`
     return `Relay-1 holds ${v.rangeM.toFixed(1)} m from the aim point, moving ${v.speedMs.toFixed(3)} m/s relative to ${hud.rendezvous.targetName}. Δv ${v.dvSpent.toFixed(2)} m/s.`
+  }
+  if (hud.voyage && r.voyage) {
+    const v = r.voyage
+    const g = hud.voyage.goal
+    const pass = v.periapsisAlt !== null ? `${Math.round(v.periapsisAlt / 1000).toLocaleString('en-US')} km` : '—'
+    if (g.type === 'capture') return `Periapsis ${Math.round(r.peAlt / 1000).toLocaleString('en-US')} km, apoapsis ${Math.round(r.apAlt / 1000).toLocaleString('en-US')} km, for ${Math.round(v.dvSpent).toLocaleString('en-US')} m/s in all.`
+    if (g.type === 'flyby') return `Lowest pass ${pass}; perihelion ${v.after ? v.after.perihelionAu.toFixed(3) : '—'} AU after the turn.`
+    return `Lowest pass over ${hud.voyage.targetName} ${pass}, for ${Math.round(v.dvSpent).toLocaleString('en-US')} m/s in all.`
   }
   if (hud.landing && r.landing) {
     const l = r.landing
@@ -227,6 +239,12 @@ function precisionText(p: PrecisionResult): string {
       return Number.isFinite(p.value) ? `${p.value.toFixed(2)} kg of RCS propellant` : '—'
     case 'lateralM':
       return Number.isFinite(p.value) ? `ports ${(p.value * 100).toFixed(1)} cm apart at contact` : 'no contact'
+    case 'dvSpentKmS':
+      return Number.isFinite(p.value) ? `${p.value.toFixed(3)} km/s spent` : '—'
+    case 'c3OverMinPct':
+      return Number.isFinite(p.value) ? `${p.value.toFixed(1)}% over the least C3` : '—'
+    case 'perihelionAu':
+      return Number.isFinite(p.value) ? `perihelion ${p.value.toFixed(3)} AU` : 'not out yet'
   }
 }
 

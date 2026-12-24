@@ -27,6 +27,8 @@ import { closestPass, groundDistance, signedMiss, type GroundPoint, type Pass } 
 import { keplerCard, type KeplerCard, type KeplerContext } from './kepler'
 import { padMissM, stagingSnapshot } from './landingPlan'
 import { RendezvousFlight, rendezvousStart, type RendezvousFlown } from './rendezvous'
+import { bodyState, type BodyId } from '@/sim/bodies'
+import { checkVoyageGoal, createVoyageWatch, isVoyageGoal, voyageSetup, voyageVerdict, watchVoyage, type VoyageGoal, type VoyageNumbers, type VoyageSetup, type VoyageWatch } from './voyage'
 import {
   flyableInclinationDeg,
   goalAltitude,
@@ -72,7 +74,7 @@ export type FlightPhase = 'prelaunch' | 'burning' | 'coasting' | 'orbit' | 'abor
  * clear of the air. Above 100× the vehicle moves on rails (Kepler's equation
  * per frame).
  */
-export const WARP_STEPS = [1, 2, 10, 20, 100, 1000, 10_000] as const
+export const WARP_STEPS = [1, 2, 10, 20, 100, 1000, 10_000, 100_000, 1_000_000] as const
 /** Above this warp the session coasts on rails instead of stepping the integrator. */
 const RAILS_ABOVE = 100
 /** Warp is brought down this long before a planned burn or a watched event, sim s. */
@@ -158,7 +160,29 @@ export interface FlightResult {
   landing: LandingFlown | null
   /** Rendezvous levels (Act V): the meeting as flown (see RendezvousFlown). */
   rendezvous: RendezvousFlown | null
+  /** Voyage levels: the flight between bodies as flown (see VoyageFlown). */
+  voyage: VoyageFlown | null
   stars: StarResult
+}
+
+/** A voyage as flown (Act VI). SI; mission times in s. */
+export interface VoyageFlown {
+  /** Each burn of the departure stage and the probe's engine, as it ended: Δv by the rocket equation on its masses. */
+  burns: { stage: string; met: number; dv: number }[]
+  dvSpent: number
+  /** C3 after the departure burn, m²/s² (null: none from Earth), and the porkchop's least. */
+  departureC3: number | null
+  c3Min: number | null
+  /** Into the target's SOI, and the excess speed then. */
+  soiMet: number | null
+  vInfIn: number | null
+  /** Lowest altitude above the target and when. */
+  periapsisAlt: number | null
+  periapsisMet: number | null
+  /** Out of the target's SOI: the orbit about the Sun, AU. */
+  after: { perihelionAu: number; aphelionAu: number } | null
+  /** What the planner quoted. */
+  planned: VoyageNumbers
 }
 
 /** Stage 1's way home as flown: its burns, the landing burn, and the touchdown. */
@@ -267,6 +291,13 @@ export const RAIL_LABELS: Partial<Record<SimEventType, string>> = {
   arrival: 'Arrival',
   approach: 'Approach',
   contact: 'Contact',
+  'soi-enter': 'SOI in',
+  'soi-exit': 'SOI out',
+  periapsis: 'Periapsis',
+  'departure-ignition': 'Burn',
+  'departure-cutoff': 'Cut-off',
+  'thrusters-on': 'Thrust on',
+  'thrusters-off': 'Thrust off',
 }
 
 /** A level's rail from its event list: a repeated type becomes its 2nd, 3rd … occurrence ("SECO 2"). */
@@ -349,6 +380,21 @@ export class FlownPath {
     this.times[this.count] = t
     this.count++
     this.lastT = t
+  }
+
+  /**
+   * Patched conics: re-express the points recorded before a switch of
+   * central body (time < t) about the new body, each at its own time.
+   */
+  reframe(from: BodyId, to: BodyId, epoch: number, t: number) {
+    for (let i = 0; i < this.count; i++) {
+      const ti = this.times[i]!
+      if (ti >= t) continue
+      const s = bodyState(from, to, epoch + ti).r
+      this.points[3 * i] = this.points[3 * i]! + s[0]
+      this.points[3 * i + 1] = this.points[3 * i + 1]! + s[1]
+      this.points[3 * i + 2] = this.points[3 * i + 2]! + s[2]
+    }
   }
 
   /** Drop every other point (keeps the first and the last). */
@@ -439,6 +485,9 @@ export class FlightSession {
   readonly prediction: PredictionState = { lockedMet: null, workingShown: false, crossingMet: null }
   /** Rendezvous level (Act V): the target and the guidance that meets it. */
   readonly rv: RendezvousFlight | null = null
+  /** Act VI: the voyage as planned for the player's choices, and what the flight has done so far. */
+  readonly voyage: VoyageSetup | null = null
+  readonly voyageWatch: VoyageWatch | null = null
 
   constructor(config: VehicleConfig, level: LevelMeta, opts: FlightSessionOptions = {}) {
     // The level decides what flies: Stage 2's residual load, the hardware on top.
@@ -452,10 +501,15 @@ export class FlightSession {
     const inclination = flyableInclinationDeg(level, this.site)
     const lap = level.autopilot ?? {}
     const aimAltitude = lap.targetAltitudeKm !== undefined ? lap.targetAltitudeKm * 1000 : this.targetAltitude
+    // Act VI: a voyage starts about its own body, on patched conics from its epoch.
+    const voyage = level.voyage ? voyageSetup(level.id, level.voyage, opts.plan) : null
+    this.voyage = voyage
+    this.voyageWatch = voyage ? createVoyageWatch() : null
     this.sim = new Simulation(this.spec, {
       inclinationDeg: inclination,
       padLatitudeDeg: this.site.latitudeDeg,
       targetAltitude: aimAltitude,
+      ...(voyage && { body: voyage.body, patched: voyage.patched }),
     })
     this.planChoice = { ...opts.plan }
     this.needTotal = levelNeed(level, this.site, this.planChoice).total
@@ -474,7 +528,13 @@ export class FlightSession {
       ...opts.autopilot,
     }
     this.breakpointsOn = opts.breakpoints ?? true
-    if (level.start) {
+    if (voyage) {
+      // In a parking orbit on the departure stage, or a probe already on its way.
+      this.sim.startInOrbit(voyage.r, voyage.v, voyage.keep)
+      this.liftoffR[0] = voyage.r[0]
+      this.liftoffR[1] = voyage.r[1]
+      this.liftoffR[2] = voyage.r[2]
+    } else if (level.start) {
       // Parking orbit: circular, the vehicle at its ascending node.
       const { r, v } = level.rendezvous ? rendezvousStart(level, this.sim.env.mu).chaser : startState(level.start, this.sim.env.mu)
       this.sim.startInOrbit(r, v, level.start.satelliteOnly === true ? 'none' : level.hardware?.includes('capsule') ? 'kick' : 'stage2')
@@ -491,7 +551,9 @@ export class FlightSession {
       this.sim.padPosition(0, this.liftoffR)
     }
     if (level.rendezvous && level.start) this.rv = new RendezvousFlight(level, this.sim, this.planChoice)
-    if (this.autopilot.profile === 'plan' && !opts.autopilot?.plan) this.autopilot.plan = planFor(level, this.sim.env.mu, this.planChoice)
+    if (this.autopilot.profile === 'plan' && !opts.autopilot?.plan) {
+      this.autopilot.plan = voyage ? structuredClone(voyage.plan) : planFor(level, this.sim.env.mu, this.planChoice)
+    }
     const g = level.goal
     if (g.type === 'groundtrack') {
       this.passWatch = { site: siteGround(g.site), t1: g.windowStartMin * 60, t2: g.windowEndMin * 60, best: null, bestT: null, done: false }
@@ -589,6 +651,12 @@ export class FlightSession {
     // The autopilot looks once per frame: it schedules the next planned burn (or lights it, which ends the coast).
     autopilotStep(this.sim, this.autopilot, this.mem)
     const t = this.sim.state.t
+    // A voyage burn fell due on this look (a correction on entering a sphere of influence): stepped flight takes it.
+    if (this.voyage && this.nextEvent() - t <= STOP_LEAD + 0.5) {
+      this.warp = MAX_WARP_VACUUM
+      this.clock.reset()
+      return 0
+    }
     const stop = this.nextStop()
     let dt = span
     let stopped = false
@@ -637,6 +705,7 @@ export class FlightSession {
     if (burning && !this.wasBurning) this.burns++
     this.wasBurning = burning
     this.watch()
+    if (this.voyageWatch && this.voyage) watchVoyage(this.voyageWatch, this.sim, this.level.voyage!.target, this.voyage.body)
     if (!s.landed && !s.crashed) this.path.add(s.r, s.t)
     if (s.t < this.nextSample) return
     this.nextSample = s.t + HISTORY_PERIOD
@@ -688,6 +757,8 @@ export class FlightSession {
     for (; this.eventsDone < events.length; this.eventsDone++) {
       const ev = events[this.eventsDone]!
       if (ev.type === 'liftoff') this.sim.padPosition(ev.t, this.liftoffR)
+      // A switch of central body: the path so far, re-expressed about the new one.
+      if ((ev.type === 'soi-enter' || ev.type === 'soi-exit') && this.lastBody !== this.sim.state.body) this.reframePath(ev.t)
       const n = (this.occurrences.get(ev.type) ?? 0) + 1
       this.occurrences.set(ev.type, n)
       const index = this.rail.findIndex((b) => b.type === ev.type && b.n === n)
@@ -711,6 +782,7 @@ export class FlightSession {
 
   /** What the KEPLER cards need to know about this level's goal. */
   private keplerContext(): KeplerContext {
+    if (this.voyage && this.level.voyage) return { voyage: { spec: this.level.voyage, numbers: this.voyage.numbers } }
     const g = this.level.goal
     const start = this.level.start
     if (g.type === 'entry') return { entry: { gMax: g.gMax, heatBudgetMJ: g.heatLoadMaxMJ } }
@@ -765,6 +837,8 @@ export class FlightSession {
 
   /** Goal criteria now. */
   checkGoal(): GoalCheck {
+    const vg = this.level.goal
+    if (isVoyageGoal(vg) && this.voyageWatch) return checkVoyageGoal(vg, this.sim, this.voyageWatch, this.burning)
     const s = this.sim.state
     const p = this.prediction
     const el = this.sim.elements()
@@ -824,6 +898,69 @@ export class FlightSession {
       fuelLeft: sim.state.stages.s1.fuel,
       peakG: b.peakG,
       peakQ: b.peakQ,
+    }
+  }
+
+  /** Central body the flown path is stored about. */
+  private lastBody: BodyId | null = null
+
+  /** The flown path so far, re-expressed about the sim's central body after a switch at time t. */
+  private reframePath(t: number) {
+    const from = this.lastBody ?? this.voyage?.body ?? 'earth'
+    const to = this.sim.state.body
+    this.path.reframe(from, to, this.sim.epoch, t)
+    this.lastBody = to
+  }
+
+  /** Voyage levels: the win or the way it can no longer be won, once decided. */
+  private judgeVoyage(goal: VoyageGoal) {
+    const w = this.voyageWatch
+    const n = this.voyage?.numbers
+    if (!w) return
+    const planDone = this.mem.phase === 'done' || this.mem.burnIndex >= this.autopilot.plan.length
+    // An encounter or a flyby has a date: the arrival on the plan, with slack for the corrections.
+    const deadlineMet = n && n.periapsisMet !== null && goal.type !== 'capture' ? n.periapsisMet * 1.1 + 5 * 86_400 : null
+    const v = voyageVerdict(goal, this.sim, w, { burning: this.burning, planDone, deadlineMet })
+    if (!v) return
+    this.finish(v.success ? 'success' : 'fail', v.reason)
+  }
+
+  /** Voyage levels: the numbers flown so far. Null on other levels. */
+  voyageFlown(): VoyageFlown | null {
+    const w = this.voyageWatch
+    const n = this.voyage?.numbers
+    if (!w || !n) return null
+    const s = this.sim.state
+    const burns: { stage: string; met: number; dv: number }[] = []
+    for (const e of s.events) {
+      if ((e.type !== 'departure-cutoff' && e.type !== 'thrusters-off') || !e.m0 || !e.mf || !e.stage) continue
+      const spec = this.sim.stageSpec(e.stage)
+      if (spec) burns.push({ stage: e.stage, met: e.met, dv: spec.engine.ispVac * G0 * Math.log(e.m0 / e.mf) })
+    }
+    return {
+      burns,
+      dvSpent: s.dvSpent,
+      departureC3: w.departureC3,
+      c3Min: n.c3Min,
+      soiMet: w.soiMet,
+      vInfIn: w.vInfIn,
+      periapsisAlt: w.periapsisAlt,
+      periapsisMet: w.periapsisMet,
+      after: w.after,
+      planned: n,
+    }
+  }
+
+  /** The voyage numbers the ★★★ bonus reads (null on other levels). */
+  private voyagePrecision() {
+    const w = this.voyageWatch
+    const n = this.voyage?.numbers
+    if (!w || !n) return null
+    const c3 = w.departureC3
+    return {
+      dvSpent: this.sim.state.dvSpent,
+      c3OverMinPct: c3 !== null && n.c3Min !== null && n.c3Min > 0 ? ((c3 - n.c3Min) / n.c3Min) * 100 : null,
+      perihelionAu: w.after?.perihelionAu ?? null,
     }
   }
 
@@ -888,6 +1025,8 @@ export class FlightSession {
 
   /** Δv still needed to meet the goal, m/s (NaN when no estimate applies, e.g. escaping). */
   deltaVToGoal(): number {
+    // A voyage: the corrections ahead are measured as they are flown, not estimated.
+    if (isVoyageGoal(this.level.goal)) return NaN
     const type = this.level.goal.type
     if (type === 'predict') return 0
     // Entry: the retro pack's load is the deorbit; nothing to add once it has burned.
@@ -959,6 +1098,7 @@ export class FlightSession {
       if (v) this.finish(v.outcome, v.reason)
       return
     }
+    if (isVoyageGoal(goal)) return this.judgeVoyage(goal)
     const check = this.checkGoal()
     if (goal.type === 'entry') {
       const c = s.capsule
@@ -1075,6 +1215,7 @@ export class FlightSession {
         splashMs: entry.splashMs,
         missKm: entry.miss === null ? null : entry.miss / 1000,
       },
+      voyage: this.voyagePrecision(),
       landing: landing && {
         missM: landing.landed ? landing.miss : null,
         landingFuelKg: landing.landed ? landing.landing.fuel : null,
@@ -1113,6 +1254,7 @@ export class FlightSession {
       entry,
       landing,
       rendezvous,
+      voyage: this.voyageFlown(),
       stars: starsFor({ goalMet: success, margin, skipped: this.skipped.size, precisionMet: precision.met, secondMet }),
     }
     // Engines off on a win: the goal holds with them shut down.
@@ -1203,6 +1345,11 @@ export class FlightSession {
     if (this.over) return { label: 'Flight over', enabled: false }
     if (this.sim.capsuleMode()) return this.capsuleStage()
     if (this.sim.boosterMode()) return this.boosterStage()
+    // Act VI: the departure stage under the probe: light it, then drop it.
+    if (this.sim.departure && s.stages.kick.attached && !s.stages.s2.attached && !s.stages.s1.attached) {
+      if (!s.stages.kick.ignited) return { label: 'ignite departure stage', enabled: true }
+      return { label: 'drop departure stage', enabled: !this.sim.isBurning('kick') }
+    }
     if (!this.anyIgnited) {
       // A level that starts in orbit has no Stage 1 (and a satellite on station not even Stage 2).
       if (s.stages.s1.attached) return { label: s.stages.boosters.attached ? 'ignite S1 + boosters' : 'ignite S1', enabled: true }
@@ -1270,6 +1417,8 @@ export class FlightSession {
   /** J: release the payload; on the capsule (Act IV), drop the retro pack (a burning one stays: a solid cannot be stopped). */
   deployPayload() {
     if (this.sim.capsuleMode()) return this.sim.state.stages.kick.attached && !this.sim.isBurning('kick') ? this.sim.jettisonRetro() : false
+    // Act VI: J drops the departure stage; the probe stays on its own.
+    if (this.voyage) return this.sim.dropDeparture()
     return this.sim.deployPayload()
   }
 

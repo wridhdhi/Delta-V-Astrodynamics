@@ -34,6 +34,13 @@ export function DesignScene() {
           },
         }),
       }
+    : config.payloadId === 'probe'
+    ? {
+        payload: { title: 'Pathfinder probe · in parking orbit', sub: '1.5 t dry · shown 3× size' },
+        kick: config.departure
+          ? { title: 'Departure stage', sub: `${ENGINES[config.departure.engineId].name} · ${Math.round(config.departure.fuelFraction * SLOTS.departure.capacity).toLocaleString('en-US')} kg` }
+          : { title: 'Ion engine', sub: `${ENGINES.ion.thrustVac} N · ${SLOTS.ion.capacity} kg xenon` },
+      }
     : config.sat
     ? {
         payload: config.rcs ? { title: 'Relay-1 · chaser', sub: 'LEO · RCS quads · shown 3× size' } : { title: 'Relay-1 · on station', sub: 'GEO · shown 3× size' },

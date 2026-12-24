@@ -1,0 +1,90 @@
+{
+  "act": "VI",
+  "title": "Leaving Home",
+  "chapter": "8",
+  "levels": [
+    {
+      "id": "6.1",
+      "name": "Moonshot",
+      "brief": "TLI, the Moon's sphere of influence, lunar orbit insertion.",
+      "text": "Pathfinder sits in a 200 km parking orbit in the Moon's orbit plane, on a hydrolox departure stage. Trans-lunar injection (TLI) adds about 3.13 km/s along the velocity and stretches the orbit out to the Moon. At 66,100 km from the Moon its pull beats the Earth's: the sphere of influence. Inside it the flight is a hyperbola about the Moon. A small correction there sets the perilune at 100 km, and lunar orbit insertion (LOI) brakes into a circle. Pick the TLI Δv in the Design view: more is faster but arrives faster too, and LOI costs more.",
+      "goal": { "type": "capture", "body": "moon", "periapsisMinKm": 75, "periapsisMaxKm": 125, "apoapsisMaxKm": 125 },
+      "voyage": {
+        "kind": "lunar",
+        "epoch": "2030-07-01T00:00:00Z",
+        "target": "moon",
+        "bodies": ["earth", "moon"],
+        "parkingKm": 200,
+        "periapsisKm": 100,
+        "departure": { "engineId": "hydrolox", "fill": 0.75 },
+        "tli": { "minMs": 3110, "maxMs": 3250, "defaultMs": 3200 }
+      },
+      "hardware": ["departure"],
+      "lossAllowanceKmS": 0.03,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["departure-ignition", "departure-cutoff", "soi-enter", "departure-ignition", "departure-cutoff", "departure-ignition", "departure-cutoff"],
+      "precision": { "metric": "dvSpentKmS", "max": 4.0, "label": "Δv spent under 4.00 km/s" }
+    },
+    {
+      "id": "6.2",
+      "name": "Red Window",
+      "brief": "Earth to Mars from a porkchop plot.",
+      "text": "Mars lines up with Earth every 26 months. Each departure day and time of flight is one Lambert arc around the Sun, and each arc asks for its own C3, the energy of the escape: v∞². The porkchop plot maps C3 over the 2033 window. Its floor is 7.8 km²/s², leaving on 29 April for 275 days. The nuclear thermal stage (Isp 900 s) burns to that C3 from the parking orbit. Out of Earth's sphere of influence the probe's ion engine re-aims on a fresh Lambert arc. It pushes 2 N: about two days of thrust for 170 m/s.",
+      "goal": { "type": "encounter", "body": "mars", "periapsisMinKm": 200, "periapsisMaxKm": 2000 },
+      "voyage": {
+        "kind": "mars",
+        "epoch": "2033-02-01T00:00:00Z",
+        "target": "mars",
+        "bodies": ["earth", "sun", "mars"],
+        "parkingKm": 300,
+        "periapsisKm": 600,
+        "departure": { "engineId": "nuclear", "fill": 0.45 },
+        "porkchop": { "departDays": 150, "departStepDays": 3, "tofMinDays": 130, "tofMaxDays": 330, "tofStepDays": 5, "defaultDepartDay": 30, "defaultTofDays": 250 }
+      },
+      "hardware": ["departure", "ion"],
+      "lossAllowanceKmS": 0.05,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["departure-ignition", "departure-cutoff", "soi-exit", "thrusters-on", "thrusters-off", "soi-enter", "periapsis"],
+      "precision": { "metric": "c3OverMinPct", "max": 5, "label": "C3 within 5% of the window's least" }
+    },
+    {
+      "id": "6.3",
+      "name": "Slingshot",
+      "brief": "A Venus flyby turns the probe toward the Sun.",
+      "text": "Pathfinder is on its way to Venus, aimed at the planet's centre. Passing a planet, the probe's speed relative to it is the same out as in: v∞. Only its direction turns, by δ = 2 asin(1 / (1 + rₚv∞²/μ)). Around the Sun that turn changes the orbit for free. The ion engine aims the pass: the miss distance b in the B-plane sets the periapsis rₚ. Pick rₚ in the Design view. Closer turns further and drops the perihelion lower. Below 250 km the air of Venus takes the probe.",
+      "goal": { "type": "flyby", "body": "venus", "periapsisMinKm": 250, "perihelionMaxAu": 0.62 },
+      "voyage": {
+        "kind": "flyby",
+        "epoch": "2032-12-22T00:00:00Z",
+        "target": "venus",
+        "bodies": ["sun", "venus"],
+        "flyby": { "launch": "2032-12-22T00:00:00Z", "tofDays": 135, "daysOut": 20, "minKm": 250, "maxKm": 20000, "defaultKm": 20000 }
+      },
+      "hardware": ["ion"],
+      "lossAllowanceKmS": 0.01,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["thrusters-on", "thrusters-off", "soi-enter", "periapsis", "soi-exit"],
+      "precision": { "metric": "perihelionAu", "max": 0.56, "label": "perihelion under 0.56 AU" }
+    },
+    {
+      "id": "6.4",
+      "name": "Jupiter Capture",
+      "brief": "Capture deep in the well: Oberth.",
+      "text": "Pathfinder falls toward Jupiter at v∞ = 5.6 km/s, the arrival speed of a Hohmann transfer. Its approach was aimed long ago at the periapsis picked in the Design view. One burn there, against the velocity, captures it into an orbit reaching out 200 Jupiter radii. A burn changes the kinetic energy by v·Δv, so the same Δv buys more where the probe is fastest: deep in the well (Oberth). The capture stage holds about 1.2 km/s. Europa circles at 9.4 R_J.",
+      "goal": { "type": "capture", "body": "jupiter", "periapsisMinKm": 100000, "periapsisMaxKm": 5000000, "apoapsisMaxKm": 14500000 },
+      "voyage": {
+        "kind": "capture",
+        "epoch": "2036-06-01T00:00:00Z",
+        "target": "jupiter",
+        "bodies": ["jupiter", "sun"],
+        "departure": { "engineId": "hydrolox", "fill": 0.125 },
+        "capture": { "startGm": 25, "minRadii": 4, "maxRadii": 40, "defaultRadii": 20, "apoapsisRadii": 200 }
+      },
+      "hardware": ["departure"],
+      "lossAllowanceKmS": 0.02,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["departure-ignition", "periapsis", "departure-cutoff"],
+      "precision": { "metric": "dvSpentKmS", "max": 1.0, "label": "capture under 1.00 km/s" }
+    }
+  ]
+}

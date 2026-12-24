@@ -60,7 +60,7 @@ const RV_ZOOM = { dock: 0.1, nav: 0.45 } as const
 const startZoom = (s: FlightSession) => {
   const m = s.level.rendezvous?.mode
   if (m === 'dock' || m === 'nav') return RV_ZOOM[m]
-  return s.level.start ? 2 : 0
+  return s.level.start || s.level.voyage ? 2 : 0
 }
 
 export const useFlight = create<FlightStore>((set, get) => ({

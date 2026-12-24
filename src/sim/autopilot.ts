@@ -14,11 +14,13 @@
  *
  * Pure TS: reads and commands a Simulation, keeps its own small memory.
  */
+import { ECLIPTIC_NORMAL, bodyState, type BodyId } from './bodies'
 import { boosterStep, createBoosterMemory, type BoosterGuidanceMemory, type BoosterSettings } from './boosterGuidance'
 import { chuteDue } from './entry'
 import { ATMOSPHERE_TOP, DEG, G0, R_EARTH } from './constants'
 import { createGuidanceMemory, guideBank, type EntryTarget, type GuidanceMemory } from './entryGuidance'
 import { circularizeAtApoapsisDv, circularSpeed, combinedBurn, launchAzimuth, timeOfFlight, visViva, type OrbitElements } from './orbit'
+import { lambertUV } from './lambert'
 import type { Simulation } from './simulation'
 import { cross3, dot3, len3, normalize3, reject3, rotateAxis3, vec3, angle3, type Vec3 } from './vec3'
 import type { StageId } from './vehicle'
@@ -74,14 +76,28 @@ export interface AutopilotSettings {
  * left: one burn that rounds the orbit off and turns its plane.
  */
 export interface PlannedBurn {
-  /** An apsis burn with `after` (sim s) waits for the first pass of that apsis from then on (a later revolution). */
-  at: { kind: 'argLat'; u: number } | { kind: 'apoapsis'; after?: number } | { kind: 'periapsis'; after?: number } | { kind: 'time'; t: number }
-  cut: { kind: 'apAlt' | 'peAlt' | 'period' | 'circular' | 'vgo'; value: number }
+  /**
+   * An apsis burn with `after` (sim s) waits for the first pass of that apsis from then on (a later revolution).
+   * 'soi' (Act VI): as soon as the vehicle is inside that body's sphere of influence.
+   */
+  at: { kind: 'argLat'; u: number } | { kind: 'apoapsis'; after?: number } | { kind: 'periapsis'; after?: number } | { kind: 'time'; t: number } | { kind: 'soi'; body: BodyId }
+  /**
+   * Act VI cuts: 'c3' when the characteristic energy v² − 2μ/r reaches `value`
+   * (m²/s²); 'aim' steers across the velocity, toward or away from the
+   * central body, until the periapsis altitude of the conic reaches `value`
+   * (m): it moves the impact parameter b; 'lambert' steers along the
+   * velocity still to gain for a Lambert arc to `target` at mission time
+   * `value` (s) and cuts when none is left.
+   */
+  cut: { kind: 'apAlt' | 'peAlt' | 'period' | 'circular' | 'vgo' | 'c3' | 'aim' | 'lambert'; value: number }
   /**
    * 'kick': the solid kick motor flies this burn. Stage 2 is dropped first;
    * the motor lights half its burn time before the point and burns out (no cut).
+   * 'sat' (Act VI): the probe's own engine; a departure stage still under it is dropped first.
    */
-  stage?: 'kick'
+  stage?: 'kick' | 'sat'
+  /** 'lambert' cut: the body to meet, and the aim point's offset from its centre (m, in the central body's frame). */
+  target?: { body: BodyId; offset?: Vec3 }
 }
 
 export const DEFAULT_AUTOPILOT: AutopilotSettings = {
@@ -110,6 +126,8 @@ export interface AutopilotMemory {
   phase: AutopilotPhase
   turnStartAlt: number
   lastE: number
+  /** Sim time of the last look at a correction burn, s. */
+  lastT: number
   /** Planned circularization Δv and burn time, for the HUD. */
   plannedDv: number
   plannedBurn: number
@@ -124,7 +142,7 @@ export interface AutopilotMemory {
 }
 
 export function createAutopilotMemory(): AutopilotMemory {
-  return { phase: 'idle', turnStartAlt: 0, lastE: Infinity, plannedDv: 0, plannedBurn: 0, burnIndex: 0, burnDir: 1, nextBurnAt: Infinity, guidance: createGuidanceMemory(), booster: createBoosterMemory() }
+  return { phase: 'idle', turnStartAlt: 0, lastE: Infinity, lastT: 0, plannedDv: 0, plannedBurn: 0, burnIndex: 0, burnDir: 1, nextBurnAt: Infinity, guidance: createGuidanceMemory(), booster: createBoosterMemory() }
 }
 
 /** Phases in which the autopilot commands attitude and throttle. */
@@ -304,6 +322,8 @@ function burnStage(sim: Simulation): StageId | null {
   const st = sim.state.stages
   if (st.s1.attached && st.s1.fuel > 0) return 's1'
   if (st.s2.attached && st.s2.fuel > 0) return 's2'
+  // A departure stage under the probe (Act VI): its liquid engine relights for each burn.
+  if (sim.departure && st.kick.attached && st.kick.fuel > 0) return 'kick'
   // A satellite on its own flies on its thrusters.
   if (st.sat.attached && st.sat.fuel > 0 && !st.s2.attached && !st.kick.attached) return 'sat'
   return null
@@ -506,6 +526,10 @@ function orbitBurn(sim: Simulation, set: AutopilotSettings, mem: AutopilotMemory
 function planCut(sim: Simulation, el: OrbitElements, burn: PlannedBurn): { q: number; target: number } {
   const kind = burn.cut.kind
   if (kind === 'vgo') return { q: len3(velocityToGain(sim, burn.cut.value)), target: 0 }
+  if (kind === 'c3') {
+    const s = sim.state
+    return { q: dot3(s.v, s.v) - (2 * sim.env.mu) / len3(s.r), target: burn.cut.value }
+  }
   if (kind === 'circular') {
     const r = len3(sim.state.r)
     return { q: el.h / r, target: Math.sqrt(sim.env.mu / r) }
@@ -515,16 +539,18 @@ function planCut(sim: Simulation, el: OrbitElements, burn: PlannedBurn): { q: nu
 }
 
 /** Semi-major axis a burn at radius r must reach to make its cut quantity equal the target. */
-function planTargetA(r: number, burn: PlannedBurn, mu: number): number {
+function planTargetA(r: number, burn: PlannedBurn, mu: number, radius = R_EARTH): number {
   if (burn.cut.kind === 'period') return Math.cbrt(mu * (burn.cut.value / (2 * Math.PI)) ** 2)
   if (burn.cut.kind === 'circular' || burn.cut.kind === 'vgo') return r
   // An along-track burn at r leaves r as one apsis; the target sets the other.
-  return (r + R_EARTH + burn.cut.value) / 2
+  if (burn.cut.kind === 'c3') return -mu / burn.cut.value
+  return (r + radius + burn.cut.value) / 2
 }
 
 /** Seconds until the planned burn point (centre), from now. */
 function timeToBurnPoint(sim: Simulation, el: OrbitElements, burn: PlannedBurn): number {
   if (burn.at.kind === 'time') return burn.at.t - sim.met
+  if (burn.at.kind === 'soi') return sim.state.body === burn.at.body ? 0 : Infinity
   if (burn.at.kind === 'apoapsis' || burn.at.kind === 'periapsis') {
     let t = burn.at.kind === 'apoapsis' ? el.timeToAp : el.timeToPe
     // A later pass: whole periods on (the mission clock is sim.met).
@@ -540,7 +566,7 @@ function timeToBurnPoint(sim: Simulation, el: OrbitElements, burn: PlannedBurn):
 function radiusAtBurnPoint(sim: Simulation, el: OrbitElements, burn: PlannedBurn): number {
   if (burn.at.kind === 'apoapsis') return el.ra
   if (burn.at.kind === 'periapsis') return el.rp
-  if (burn.at.kind === 'time') return len3(sim.state.r)
+  if (burn.at.kind === 'time' || burn.at.kind === 'soi') return len3(sim.state.r)
   const nu = el.nu + (burn.at.u - el.argLat)
   return (el.a * (1 - el.e * el.e)) / (1 + el.e * Math.cos(nu))
 }
@@ -558,7 +584,16 @@ function planStep(sim: Simulation, set: AutopilotSettings, mem: AutopilotMemory)
     kickStep(sim, set, mem, burn)
     return
   }
-  const id = burnStage(sim)
+  // The probe's own engine (Act VI): the departure stage under it goes first.
+  if (burn?.stage === 'sat' && s.stages.kick.attached && sim.departure && !sim.isBurning('kick')) {
+    sim.setThrottle(0)
+    sim.dropDeparture()
+  }
+  const id = burn?.stage === 'sat' ? (s.stages.sat.attached && s.stages.sat.fuel > 0 && !s.stages.kick.attached ? 'sat' : null) : burnStage(sim)
+  if (burn && id && (burn.cut.kind === 'aim' || burn.cut.kind === 'lambert')) {
+    steeredBurn(sim, set, mem, burn, id)
+    return
+  }
   if (!burn || !id) {
     sim.setThrottle(0)
     mem.phase = 'done'
@@ -579,7 +614,7 @@ function planStep(sim: Simulation, set: AutopilotSettings, mem: AutopilotMemory)
     mem.phase = 'wait'
     // Δv and burn time at the burn point, from vis-viva on the orbit as it is.
     const rb = radiusAtBurnPoint(sim, el, burn)
-    const vTarget = visViva(rb, planTargetA(rb, burn, mu), mu)
+    const vTarget = visViva(rb, planTargetA(rb, burn, mu, sim.radius), mu)
     const vThere = visViva(rb, el.a, mu)
     // Speed up or slow down at the burn point (the same sign as the orbit quantity's change).
     mem.burnDir = vTarget > vThere ? 1 : -1
@@ -616,9 +651,115 @@ function planStep(sim: Simulation, set: AutopilotSettings, mem: AutopilotMemory)
   }
   mem.lastE = q
   const r = len3(s.r)
-  const dvRem = vgo ? q : Math.abs(visViva(r, planTargetA(r, burn, mu), mu) - len3(s.v))
+  const dvRem = vgo ? q : Math.abs(visViva(r, planTargetA(r, burn, mu, sim.radius), mu) - len3(s.v))
   const tail = aT * 2
   sim.setThrottle(dvRem < tail ? Math.max(0.02, dvRem / tail) : 1)
+}
+
+/**
+ * A correction burn's direction now (unit, into `out`) and the Δv still to
+ * go, m/s (NaN when there is no answer).
+ * - 'aim': across the velocity, away from the central body (burnDir +1:
+ *   the miss grows) or toward it. On an approach the impact parameter is
+ *   b = h / v∞, and a push δv across the velocity at a distance |r·v̂|
+ *   along the track changes h by |r·v̂|·δv, so δv = |b_target − b| · v∞ / |r·v̂|,
+ *   with b_target = r_p √(1 + 2μ / (r_p v∞²)).
+ * - 'lambert': the velocity still to gain for the Lambert arc from here to
+ *   the target body (plus the aim offset) at the planned mission time.
+ */
+function correction(sim: Simulation, burn: PlannedBurn, mem: AutopilotMemory, out: Vec3): number {
+  const s = sim.state
+  const mu = sim.env.mu
+  if (burn.cut.kind === 'aim') {
+    const vHat = normalize3(s.v)
+    const rv = dot3(s.r, vHat)
+    for (let i = 0; i < 3; i++) out[i] = s.r[i]! - rv * vHat[i]!
+    // Dead centre: any side will do (the one toward the ecliptic north).
+    if (len3(out) < 1) cross3(vHat, ECLIPTIC_NORMAL, out)
+    normalize3(out, out)
+    for (let i = 0; i < 3; i++) out[i] = out[i]! * mem.burnDir
+    const v2 = dot3(s.v, s.v)
+    const vInf = Math.sqrt(Math.max(v2 - (2 * mu) / len3(s.r), 0.01 * v2))
+    const rpT = sim.radius + burn.cut.value
+    const bT = rpT * Math.sqrt(1 + (2 * mu) / (rpT * vInf * vInf))
+    const b = len3(cross3(s.r, s.v)) / vInf
+    return (Math.abs(bT - b) * vInf) / Math.max(Math.abs(rv), 1)
+  }
+  const tof = burn.cut.value - sim.met
+  if (!burn.target || !(tof > 60)) return NaN
+  const p = bodyState(burn.target.body, s.body, sim.epoch + s.t + tof).r
+  const o = burn.target.offset
+  if (o) for (let i = 0; i < 3; i++) p[i] = p[i]! + o[i]!
+  const sol = lambertUV(s.r, p, tof, mu, ECLIPTIC_NORMAL)
+  if (!sol) return NaN
+  for (let i = 0; i < 3; i++) out[i] = sol.v1[i]! - s.v[i]!
+  const dv = len3(out)
+  normalize3(out, out)
+  return dv
+}
+
+/**
+ * A correction burn (Act VI): 'aim' moves the periapsis of the approach,
+ * 'lambert' puts the vehicle on the arc that meets the target body. It
+ * lights at its point (once the nose is on the burn direction) and steers
+ * along the correction all through; 'aim' cuts as the periapsis altitude
+ * crosses its target, 'lambert' when the Δv to go is gone (within one step
+ * of the engine: under warp a low-thrust burn is checked once a frame).
+ */
+function steeredBurn(sim: Simulation, set: AutopilotSettings, mem: AutopilotMemory, burn: PlannedBurn, id: StageId) {
+  const s = sim.state
+  const spec = sim.stageSpec(id)!
+  const m = sim.mass()
+  const isp = spec.engine.ispVac
+  const aT = (spec.mdot * isp * G0) / m
+  const el = sim.elements()
+  const aim = burn.cut.kind === 'aim'
+  const dir = vec3()
+  const next = () => {
+    sim.setThrottle(0)
+    mem.burnIndex++
+    mem.phase = mem.burnIndex < set.plan.length ? 'wait' : 'done'
+    mem.nextBurnAt = Infinity
+  }
+  if (mem.phase !== 'prograde') {
+    mem.phase = 'wait'
+    if (aim) mem.burnDir = el.peAlt < burn.cut.value ? 1 : -1
+    const dv = correction(sim, burn, mem, dir)
+    const tTo = timeToBurnPoint(sim, el, burn)
+    mem.plannedDv = Number.isFinite(dv) ? dv : 0
+    mem.plannedBurn = Number.isFinite(dv) ? (m / spec.mdot) * (1 - Math.exp(-dv / (isp * G0))) : 0
+    mem.nextBurnAt = s.t + Math.max(0, tTo)
+    if (tTo > 0) {
+      if (Number.isFinite(dv)) sim.setTargetDirection(dir)
+      sim.setThrottle(0)
+      return
+    }
+    // Due: nothing to correct (or no answer) passes on to the next burn.
+    if (!Number.isFinite(dv) || dv < VGO_DONE) return next()
+    sim.setTargetDirection(dir)
+    if (sim.isBurning(id) || angle3(sim.axis(), dir) < 1 * DEG) {
+      if (!s.stages[id].ignited) sim.ignite()
+      sim.setThrottle(1)
+      mem.phase = 'prograde'
+      mem.nextBurnAt = Infinity
+      mem.lastE = Infinity
+      mem.lastT = s.t
+    } else {
+      sim.setThrottle(0)
+    }
+    return
+  }
+  const dv = correction(sim, burn, mem, dir)
+  // Time between two looks: one step, or one frame under warp (a low-thrust burn on rails).
+  const span = Math.max(0.02, s.t - mem.lastT)
+  mem.lastT = s.t
+  const done = !Number.isFinite(dv) || (aim ? mem.burnDir * (el.peAlt - burn.cut.value) >= 0 : dv < VGO_DONE || dv > mem.lastE + aT * span + 0.01)
+  if (done) return next()
+  mem.lastE = dv
+  sim.setTargetDirection(dir)
+  // Throttle back so the next look does not overshoot: what is left over the last ~2 s, or over one look.
+  const tail = aT * Math.max(2, span)
+  sim.setThrottle(dv < tail ? Math.max(0.02, dv / tail) : 1)
 }
 
 /**

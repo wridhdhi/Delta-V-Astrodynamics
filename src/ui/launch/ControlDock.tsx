@@ -114,6 +114,20 @@ function Separation({ hud }: { hud: FlightHud }) {
       </div>
     )
   }
+  if (hud.voyage) {
+    // A voyage (Act VI): the departure stage is the only thing left to drop.
+    const dep = hud.stages.kick
+    const dropped = dep.present && dep.status === 'separated'
+    return (
+      <div className="flex w-[244px] shrink-0 flex-col gap-2.5">
+        <span className="hud-label">Separation</span>
+        <div className="grid flex-1 grid-cols-2 content-start gap-2">
+          <SepButton done={dropped} disabled={hud.over || !dep.present || dep.status === 'burning'} label={!dep.present ? 'No stage' : dropped ? 'Stage off' : 'Drop stage'} kbd="J" action="sep.payload" />
+          <AbortButton disabled />
+        </div>
+      </div>
+    )
+  }
   if (hud.entry) {
     // The capsule (Act IV): nothing below it but the retro pack; the canopies go with Space.
     const retro = hud.stages.kick
@@ -260,12 +274,13 @@ function TimeWarp({ hud }: { hud: FlightHud }) {
     <div className="flex min-w-0 flex-1 flex-col gap-2.5">
       <span className="hud-label">Time warp ×</span>
       <div className="seg-track max-w-[320px]" role="radiogroup" aria-label="Time warp">
-        {WARP_STEPS.map((w) => (
+        {/* The voyage steps (100k×, 1M×) show only on an Act VI voyage. */}
+        {WARP_STEPS.filter((w) => w <= 10_000 || hud.voyage).map((w) => (
           <Button
             key={w}
             variant="segment"
             size="sm"
-            className="h-[30px] min-w-0 flex-1 px-0 text-xs tabular-nums"
+            className={cn('h-[30px] min-w-0 flex-1 px-0 tabular-nums', hud.voyage ? 'text-[10px]' : 'text-xs')}
             role="radio"
             aria-label={`${w}×`}
             aria-checked={hud.warp === w}
@@ -273,7 +288,7 @@ function TimeWarp({ hud }: { hud: FlightHud }) {
             disabled={w > hud.maxWarp}
             onClick={() => command((s) => s.setWarp(w))}
           >
-            {w >= 1000 ? `${w / 1000}k` : w}
+            {w >= 1_000_000 ? `${w / 1_000_000}M` : w >= 1000 ? `${w / 1000}k` : w}
           </Button>
         ))}
       </div>

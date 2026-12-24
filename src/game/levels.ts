@@ -12,6 +12,7 @@ import act3 from './levels/act3.json'
 import act4 from './levels/act4.json'
 import act5 from './levels/act5.json'
 import type { SensorSpec } from '@/sim/kalman'
+import act6 from './levels/act6.json'
 import { DEG, MU, OMEGA_EARTH, R_EARTH } from '@/sim/constants'
 import { biElliptic, circularSpeed, hohmannPlaneChange, needDeltaV, stateFromElements, visViva } from '@/sim/orbit'
 import type { SimEventType } from '@/sim/simulation'
@@ -20,6 +21,7 @@ import { DEFAULT_VEHICLE, type VehicleConfig } from '@/sim/vehicle'
 import { solvePhasingDv, type GroundPoint } from './groundTrack'
 import { rendezvousIdealDv } from './rendezvous'
 import { geostationaryRadius, lonDiffDeg, phasingPlan, type PhasingPlan } from './slot'
+import { isVoyageGoal, validateVoyage, voyageSetup, type VoyageChoice, type VoyageGoal, type VoyageSpec } from './voyage'
 
 /**
  * Orbit goal: apoapsis and periapsis each within altitudeToleranceKm of their
@@ -149,7 +151,7 @@ export interface RendezvousGoal {
   withinS: number
 }
 
-export type LevelGoal = OrbitGoal | AltitudeGoal | GroundTrackGoal | PredictGoal | SlotGoal | EntryGoal | LandingGoal | RendezvousGoal
+export type LevelGoal = OrbitGoal | AltitudeGoal | GroundTrackGoal | PredictGoal | SlotGoal | EntryGoal | LandingGoal | RendezvousGoal | VoyageGoal
 
 /**
  * The second vehicle and how the two meet (Act V). The target flies a
@@ -187,8 +189,8 @@ export interface OrbitStart {
 }
 
 /** Hardware a level flies on top of the base stack: the apogee kick motor, the satellite's own thrusters. */
-export type HardwareId = 'kick' | 'sat' | 'capsule' | 'retro' | 'legs' | 'rcs' | 'dock'
-const HARDWARE: HardwareId[] = ['kick', 'sat', 'capsule', 'retro', 'legs', 'rcs', 'dock']
+export type HardwareId = 'kick' | 'sat' | 'capsule' | 'retro' | 'legs' | 'rcs' | 'dock' | 'departure' | 'ion'
+const HARDWARE: HardwareId[] = ['kick', 'sat', 'capsule', 'retro', 'legs', 'rcs', 'dock', 'departure', 'ion']
 
 /**
  * A flight that begins at Stage 1 separation (Act IV · 4.4): the ascent is
@@ -238,7 +240,7 @@ export interface BiEllipticSpec {
 }
 
 /** Flight-plan choices the player makes before launch. */
-export interface FlightPlanChoice {
+export interface FlightPlanChoice extends VoyageChoice {
   /** Bi-elliptic turn-around radius r_b / r₁. */
   turnRatio?: number
   /** GEO phasing: revolutions of the drift orbit (≈ days). */
@@ -294,6 +296,12 @@ export type PrecisionMetric =
   | 'rcsFuelKg'
   /** Docking: lateral offset of the ports at contact, m. */
   | 'lateralM'
+  /** Voyage: Δv spent over the flight, km/s. */
+  | 'dvSpentKmS'
+  /** Voyage: the departure C3 over the porkchop's least, %. */
+  | 'c3OverMinPct'
+  /** Voyage: perihelion after a flyby, AU. */
+  | 'perihelionAu'
 
 export interface Precision {
   metric: PrecisionMetric
@@ -320,8 +328,8 @@ export interface LevelAutopilot {
   entry?: 'lift-up' | 'target'
 }
 
-export type ActId = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'VIII'
-export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']
+export type ActId = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'VIII' | 'IX' | 'X'
+export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
 
 export interface LevelMeta {
   id: string
@@ -357,6 +365,8 @@ export interface LevelMeta {
   landing?: LandingSpec
   /** Act V: the target and how the two craft meet. */
   rendezvous?: RendezvousSpec
+  /** Act VI: a flight between bodies (see voyage.ts). */
+  voyage?: VoyageSpec
 }
 
 /** A level on the map that is not playable yet. */
@@ -399,6 +409,9 @@ const METRICS: PrecisionMetric[] = [
   'rangeM',
   'rcsFuelKg',
   'lateralM',
+  'dvSpentKmS',
+  'c3OverMinPct',
+  'perihelionAu',
 ]
 /** Events a level's breakpoint rail may stop at; a type may repeat (its 2nd, 3rd … occurrence). */
 const RAIL_EVENTS: SimEventType[] = [
@@ -434,6 +447,11 @@ const RAIL_EVENTS: SimEventType[] = [
   'arrival',
   'approach',
   'contact',
+  'soi-enter',
+  'soi-exit',
+  'periapsis',
+  'departure-ignition',
+  'departure-cutoff',
 ]
 
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
@@ -481,7 +499,13 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     if (!ld || !([ld.atM, ld.minM, ld.maxM].every(num) && ld.minM > 0 && ld.minM <= ld.atM && ld.atM <= ld.maxM)) fail('landing.atM / minM / maxM')
   } else if (g.type === 'rendezvous') {
     validateRendezvous(l, fail)
+  } else if (isVoyageGoal(g)) {
+    if (l.start) fail('a voyage sets its own start (voyage data)')
+    if (g.type === 'capture' && !([g.periapsisMinKm, g.periapsisMaxKm, g.apoapsisMaxKm].every(num) && g.periapsisMinKm <= g.periapsisMaxKm)) fail('capture goal limits')
+    if (g.type === 'encounter' && !([g.periapsisMinKm, g.periapsisMaxKm].every(num) && g.periapsisMinKm < g.periapsisMaxKm)) fail('encounter goal limits')
+    if (g.type === 'flyby' && !([g.periapsisMinKm, g.perihelionMaxAu].every(num) && g.perihelionMaxAu > 0)) fail('flyby goal limits')
   } else if (!num(g.altitudeKm) || g.altitudeKm <= 0) fail('goal.altitudeKm')
+  validateVoyage(l.voyage, g, fail)
   if (g.type === 'orbit') {
     if (!num(g.altitudeToleranceKm)) fail('orbit goal needs altitudeToleranceKm')
     if (g.eccentricityMax !== undefined && !num(g.eccentricityMax)) fail('goal.eccentricityMax')
@@ -490,7 +514,7 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     }
     if (g.inclinationDeg !== undefined && !(num(g.inclinationDeg) && g.inclinationDeg >= 0 && g.inclinationDeg <= 180)) fail('goal.inclinationDeg')
     for (const k of ['argPeriapsisDeg', 'raanDeg'] as const) if (g[k] !== undefined && !(num(g[k]) && g[k]! >= 0 && g[k]! < 360)) fail(`goal.${k}`)
-  } else if (g.type !== 'altitude' && g.type !== 'groundtrack' && g.type !== 'predict' && g.type !== 'slot' && g.type !== 'entry' && g.type !== 'landing' && g.type !== 'rendezvous') {
+  } else if (g.type !== 'altitude' && g.type !== 'groundtrack' && g.type !== 'predict' && g.type !== 'slot' && g.type !== 'entry' && g.type !== 'landing' && g.type !== 'rendezvous' && !isVoyageGoal(g)) {
     fail(`unknown goal type ${String((g as { type?: unknown }).type)}`)
   }
   if (l.start && !(l.start.type === 'orbit' && num(l.start.altitudeKm) && l.start.altitudeKm >= 150 && num(l.start.inclinationDeg))) fail('start')
@@ -598,7 +622,7 @@ function loadActs(files: ActFile[]) {
   return { sites, acts }
 }
 
-const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile])
+const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile])
 
 export const ACTS: readonly Act[] = DATA.acts
 /** Every playable level, in campaign order. */
@@ -667,8 +691,8 @@ export function siteReachesGoal(level: LevelMeta, site: LaunchSite): boolean {
 export function goalApsides(level: LevelMeta): { ap: number; pe: number } {
   const g = level.goal
   if (g.type === 'altitude') return { ap: g.altitudeKm * 1000, pe: g.altitudeKm * 1000 }
-  // A booster coming home has no orbit to aim at.
-  if (g.type === 'landing') return { ap: 0, pe: 0 }
+  // A booster coming home has no orbit to aim at; a voyage aims at another body (voyage.ts).
+  if (g.type === 'landing' || isVoyageGoal(g)) return { ap: 0, pe: 0 }
   if (g.type === 'rendezvous') {
     // The target's circle.
     const h = (level.rendezvous?.target.altitudeKm ?? level.start?.altitudeKm ?? 0) * 1000
@@ -691,7 +715,7 @@ export function goalAltitude(level: LevelMeta): number {
 }
 
 export interface Need {
-  kind: 'orbit' | 'hop' | 'transfer' | 'phasing' | 'deorbit' | 'landing' | 'rendezvous' | 'none'
+  kind: 'orbit' | 'hop' | 'transfer' | 'phasing' | 'deorbit' | 'landing' | 'rendezvous' | 'voyage' | 'none'
   /**
    * All m/s. `ideal`: circular speed at the goal altitude (orbit), the
    * vertical launch speed that coasts up to it (hop), the vis-viva burns
@@ -751,6 +775,11 @@ export function levelNeed(level: LevelMeta, site: LaunchSite = getSite(DEFAULT_S
     // The impulsive Δv of the plan the player chose (Act V planners), plus the allowance.
     const ideal = rendezvousIdealDv(level, plan, MU)
     return { kind: 'rendezvous', ideal, losses: loss, spin: 0, total: ideal + loss }
+  }
+  if (level.voyage) {
+    // The planner's impulsive burns for the player's choices (corrections it cannot foresee count 0).
+    const n = voyageSetup(level.id, level.voyage, plan).numbers
+    return { kind: 'voyage', ideal: n.ideal, losses: loss, spin: 0, total: n.ideal + loss, burns: n.burns.map((b) => b.dv) }
   }
   // The way home is flown and measured (see the landing planner): no closed form to quote here.
   if (level.goal.type === 'landing') return { kind: 'landing', ideal: 0, losses: 0, spin: 0, total: 0 }
@@ -860,9 +889,16 @@ export function levelConfig(config: VehicleConfig, level: LevelMeta): VehicleCon
   else delete out.kick
   // The satellite's thrusters fly full: their hydrazine is the satellite's lifetime budget.
   if (level.hardware?.includes('sat')) out.sat = { fuelFraction: 1 }
+  // Act VI: the probe's Hall thruster on a full xenon tank.
+  else if (level.hardware?.includes('ion')) out.sat = { fuelFraction: 1, engineId: 'ion' }
   else delete out.sat
+  // Act VI: the departure stage as the level loads it.
+  const dep = level.voyage?.departure
+  if (level.hardware?.includes('departure') && dep) out.departure = { engineId: dep.engineId, fuelFraction: dep.fill }
+  else delete out.departure
   // Act IV: the capsule in Relay-1's place, its retro pack loaded as the level fixes it or as the player chose.
-  out.payloadId = level.hardware?.includes('capsule') ? 'capsule' : 'relay1'
+  // Act VI: the Pathfinder probe.
+  out.payloadId = level.hardware?.includes('capsule') ? 'capsule' : level.voyage ? 'probe' : 'relay1'
   if (level.hardware?.includes('retro')) out.retro = { fuelFraction: level.retro?.fill ?? config.retro?.fuelFraction ?? DEFAULT_RETRO_FILL }
   else delete out.retro
   // Act V: translation RCS quads and a docking port on Relay-1, only where a level lists them.

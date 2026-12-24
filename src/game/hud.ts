@@ -3,6 +3,7 @@
  * Numbers are SI unless the name says otherwise; formatting is the UI's job.
  */
 import { ispAt, pressureRatio } from '@/sim/atmosphere'
+import { BODIES } from '@/sim/bodies'
 import type { AutopilotSettings } from '@/sim/autopilot'
 import { BOOSTER, type BoosterBurn } from '@/sim/booster'
 import { missToPad, type BoosterPhase } from '@/sim/boosterGuidance'
@@ -16,6 +17,7 @@ import { localSolarHour } from './groundTrack'
 import { getSite, goalApsides, slotPhasing, type LaunchSite, type LevelGoal } from './levels'
 import { DEFAULT_INCLINATION_TOLERANCE, type GoalCheck } from './mission'
 import type { RendezvousHud } from './rendezvous'
+import { voyageHud, type VoyageHud } from './voyageHud'
 import {
   HISTORY_KEYS,
   railKey,
@@ -277,6 +279,8 @@ export interface FlightHud {
   landing: LandingHud | null
   /** Rendezvous (Act V): the target, the relative motion, the plan, the filter, the ports. */
   rendezvous: RendezvousHud | null
+  /** Act VI: the voyage rows (null on other levels). */
+  voyage: VoyageHud | null
   /** Engine burns started so far. */
   burns: number
   goal: GoalCheck | null
@@ -515,8 +519,12 @@ function planHud(session: FlightSession): PlanHud | null {
             : burn.at.u === Math.PI
               ? 'at the descending node'
               : `at u = ${(burn.at.u / DEG).toFixed(0)}°`
-          : `at T+${Math.round(burn.at.t)} s`
-  const at = burn.stage === 'kick' ? `${where} · kick motor` : where
+          : burn.at.kind === 'soi'
+            ? `inside ${BODIES[burn.at.body].name}'s SOI`
+            : `at T+${Math.round(burn.at.t)} s`
+  const what = burn.cut.kind === 'aim' ? ' · aim periapsis' : burn.cut.kind === 'lambert' ? ' · Lambert arc' : burn.cut.kind === 'c3' ? ' · to C3' : ''
+  const engine = burn.stage === 'kick' ? ' · kick motor' : burn.stage === 'sat' ? ' · probe engine' : session.sim.departure && session.sim.state.stages.kick.attached ? ' · departure stage' : ''
+  const at = `${where}${what}${engine}`
   return {
     index: mem.burnIndex,
     total: ap.plan.length,
@@ -768,13 +776,13 @@ export function buildHud(session: FlightSession): FlightHud {
     throttle: s.throttle,
     sas: s.sas,
     mass: sim.mass(),
-    twr: thrustToWeight(sim, session.level.start !== undefined),
+    twr: thrustToWeight(sim, session.level.start !== undefined || session.level.voyage !== undefined),
 
     dvLeft,
     dvToGoal,
     margin,
     secondStarLabel: session.level.secondStar?.label ?? null,
-    startsInOrbit: session.level.start !== undefined,
+    startsInOrbit: session.level.start !== undefined || session.level.voyage !== undefined,
 
     losses: { ...s.losses },
     lossTotal: totalLosses(s.losses),
@@ -801,6 +809,7 @@ export function buildHud(session: FlightSession): FlightHud {
     entry: entryHud(session, goal),
     landing: landingHud(session, goal),
     rendezvous: session.rv ? session.rv.hud() : null,
+    voyage: voyageHud(session),
     burns: session.burns,
     goal: s.landed ? null : session.checkGoal(),
     ...subPoint(s.r, sim.env.rotationRate * s.t),
