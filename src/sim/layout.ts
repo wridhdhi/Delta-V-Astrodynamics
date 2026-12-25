@@ -4,7 +4,7 @@
  * Stage 1 engine exit plane. They follow the Design-view model scaled to
  * the 50 m vehicle; diameters are the physical ones (3.7 m core, 1.8 m boosters).
  */
-import { SLOTS } from './parts'
+import { BOOSTERS, SLOTS, type BoosterKind } from './parts'
 
 export const LAYOUT = {
   height: 50,
@@ -72,9 +72,58 @@ export const HEAVY_BOOSTER_LAYOUT = {
   grain: LAYOUT.booster.grain,
 } as const
 
-/** The booster geometry a vehicle flies: the heavy strap-ons when fitted (Act X), else the standard ones. */
-export function boosterLayoutFor(config: { heavyBoosters?: number }): { offset: number; r: number; shell: readonly [number, number]; grain: readonly [number, number] } {
-  return (config.heavyBoosters ?? 0) > 0 ? HEAVY_BOOSTER_LAYOUT : LAYOUT.booster
+export interface BoosterLayout {
+  offset: number
+  r: number
+  shell: readonly [number, number]
+  /** The propellant: a solid's grain, a liquid strap-on's tank. */
+  grain: readonly [number, number]
+}
+
+/**
+ * Builder strap-ons (parts.ts BOOSTERS): each sized from its diameter, set
+ * 0.1 m off the core like the standard one. The small solid is shorter, the
+ * large one and the liquid strap-on (a tank of kerolox, its engines at the
+ * bottom) taller.
+ */
+const kindLayout = (d: number, shell: readonly [number, number], grain: readonly [number, number]): BoosterLayout => ({
+  offset: SLOTS.s1.diameter / 2 + d / 2 + 0.1,
+  r: d / 2,
+  shell,
+  grain,
+})
+export const BOOSTER_KIND_LAYOUT: Record<BoosterKind, BoosterLayout> = {
+  standard: LAYOUT.booster,
+  small: kindLayout(BOOSTERS.small.diameter, [0, 14.0], [2.6, 11.2]),
+  large: kindLayout(BOOSTERS.large.diameter, [0, 22.6], [3.4, 18.6]),
+  liquid: kindLayout(BOOSTERS.liquid.diameter, [0, 24.0], [3.2, 21.4]),
+}
+
+/** The booster geometry a vehicle flies: the heavy strap-ons when fitted (Act X), else the builder's kind (default the standard ones). */
+export function boosterLayoutFor(config: { heavyBoosters?: number; boosterKind?: BoosterKind }): BoosterLayout {
+  return (config.heavyBoosters ?? 0) > 0 ? HEAVY_BOOSTER_LAYOUT : BOOSTER_KIND_LAYOUT[config.boosterKind ?? 'standard']
+}
+
+/**
+ * The biprop tug (builder) flies in the kick motor's stations (nozzle exit
+ * at 40.1 m, the payload riding 2.1 m higher), as wide as its tank.
+ */
+export const TUG_LAYOUT = { ...LAYOUT.kick, r: SLOTS.tug.diameter / 2 } as const
+
+/** The kick slot's geometry: the tug's when fitted, else the kick motor's. */
+export function kickLayoutFor(config: { tug?: unknown }): typeof LAYOUT.kick | typeof TUG_LAYOUT {
+  return config.tug ? TUG_LAYOUT : LAYOUT.kick
+}
+
+/**
+ * The dispenser (builder): a central column on the Stage 2 adapter with the
+ * smallsats in tiers of two round it, m from the payload's bottom station.
+ */
+export const DISPENSER_LAYOUT = { columnR: 0.35, tierH: 1.3, base: 0.4, satOffset: 0.85 } as const
+
+/** Height of a dispenser stack with `count` smallsats, m. */
+export function dispenserHeight(count: number): number {
+  return DISPENSER_LAYOUT.base + Math.ceil(count / 2) * DISPENSER_LAYOUT.tierH
 }
 
 /** Booster positions around the core (angle in the body x–z plane), by count. */
