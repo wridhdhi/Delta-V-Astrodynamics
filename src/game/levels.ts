@@ -33,6 +33,7 @@ import { isLanderGoal, validateLander, type LanderChoice, type LanderGoal, type 
 import { fieldNeed, isFieldGoal, validateField, type FieldChoice, type FieldGoal } from './fieldFlight'
 import type { NBodySpec } from './nbodyLevel'
 import type { ThreeBodySpec } from './threeBody'
+import { buildConfig, validateBuild, type BuildSpec } from './buildSpec'
 
 /**
  * Orbit goal: apoapsis and periapsis each within altitudeToleranceKm of their
@@ -416,6 +417,10 @@ export interface LevelMeta {
   threeBody?: ThreeBodySpec
   /** Act X: a flight under n-body gravity (see nbodyLevel.ts). */
   nbody?: NBodySpec
+  /** The guided builder: the payloads, deliveries, strap-ons and engines the player picks from (see builder.ts). */
+  build?: BuildSpec
+  /** The full fluid model: feed starvation, unusable residuals and the baffles part (sim option `fluid: 'full'`). */
+  fluid?: 'full'
 }
 
 /** A level on the map that is not playable yet. */
@@ -582,6 +587,7 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
   validateVoyage(l.voyage, g, fail)
   validateRealOrbit(l, fail)
   validateLander(l, fail)
+  validateBuild(l, fail)
   if (isLanderGoal(g) && l.start) fail('a lander level sets its own start (lander data)')
   if (g.type === 'orbit') {
     if (!num(g.altitudeToleranceKm)) fail('orbit goal needs altitudeToleranceKm')
@@ -1009,6 +1015,8 @@ export function levelConfig(config: VehicleConfig, level: LevelMeta): VehicleCon
   // Act VIII (the drag sail, Kite-7) and 10.1 (heavy boosters): only where a level offers them.
   realOrbitConfig(out, level, config)
   heavyConfig(out, level, config)
+  // The guided builder's parts, only where a level offers them (buildSpec.ts).
+  buildConfig(out, level, config)
   return out
 }
 

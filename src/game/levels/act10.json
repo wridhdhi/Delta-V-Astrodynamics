@@ -23,6 +23,12 @@
       "sites": [
         "gravis-equator"
       ],
+      "build": {
+        "payloads": ["relay1"],
+        "deliveries": ["direct"],
+        "boosters": ["standard", "heavy"],
+        "engines": ["kerolox", "keroloxVac", "hydrolox", "nuclear"]
+      },
       "hardware": [
         "heavy"
       ],
