@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_VEHICLE, type VehicleConfig } from '@/sim/vehicle'
+import { ACT_ORDER, ACTS, getLevel, levelConfig, type FlightPlanChoice, type LevelMeta } from './levels'
+import { parseProgress, totalStars } from './progress'
+import { parseBuild } from './save'
+import { FlightSession } from './session'
+import type { DeliveryFlight } from './tourDelivery'
+
+const FRAME = 1 / 60
+const DAY = 86_400
+
+/**
+ * Fly at the highest warp the session allows, pressing Continue at each card.
+ * `act` runs every frame first (the player's keys: J and the like).
+ */
+function fly(s: FlightSession, maxDays: number, act: (s: FlightSession) => void = () => {}) {
+  const cards: string[] = []
+  for (let frames = 0; (!s.result || s.breakpoint) && s.sim.state.t < maxDays * DAY; frames++) {
+    if (frames > 600_000) throw new Error(`stalled at t = ${s.sim.state.t.toFixed(1)} s`)
+    if (s.breakpoint) {
+      cards.push(s.breakpoint.type)
+      s.continueBreakpoint()
+    }
+    act(s)
+    s.setWarp(1_000_000)
+    s.tick(FRAME)
+  }
+  return { r: s.result, cards }
+}
+
+const build = (over: Partial<VehicleConfig>): VehicleConfig => ({ ...DEFAULT_VEHICLE, ...over })
+const session = (l: LevelMeta, config: VehicleConfig, plan: FlightPlanChoice = {}) => new FlightSession(config, l, { plan })
+
+describe('Act XIII · Grand Tour', () => {
+  it('loads after Act X, every level mid-mission (a start, a build with a delivery step, the full fluid model)', () => {
+    expect(ACT_ORDER.at(-1)).toBe('XIII')
+    const act = ACTS.find((a) => a.id === 'XIII')!
+    expect(act.title).toBe('Grand Tour')
+    for (const l of act.levels) {
+      expect(l.start, l.id).toBeDefined()
+      expect(l.build, l.id).toBeDefined()
+      expect(l.fluid, l.id).toBe('full')
+      expect(l.tour, l.id).toBeDefined()
+    }
+  })
+
+  it('an old save still loads: progress and a build from before Act XIII, flown on 13.1 with its own parts (Review Focus 1)', () => {
+    const p = parseProgress({ v: 1, levels: { '10.3': { stars: 3, completed: true, attempts: 2, bestMargin: 0.2 } } })
+    expect(p).not.toBeNull()
+    expect(totalStars(p!)).toBe(3)
+    const old = parseBuild({ payloadId: 'relay1', s2: { engineId: 'hydrolox', fuelFraction: 0.8 }, s1: { engineId: 'kerolox', fuelFraction: 1 }, boosterCount: 4 })
+    expect(old).not.toBeNull()
+    const cfg = levelConfig(old!, getLevel('13.1'))
+    expect(cfg.payloadId).toBe('smallsat')
+    expect(cfg.dispenser).toEqual({ count: 3 })
+    const s = new FlightSession(old!, getLevel('13.1'))
+    expect(s.field?.hud().level).toBe('XIII')
+  })
+})
+
+describe('Act XIII · 13.1 Delivery Run', () => {
+  const l = getLevel('13.1')
+  const flight = (s: FlightSession) => s.field as unknown as DeliveryFlight
+  /** The player: J whenever the HUD says a slot is reached. */
+  const releaseInSlot = (s: FlightSession) => {
+    const f = flight(s)
+    if (f.phase === 'release' && !s.result) s.deployPayload()
+  }
+
+  it('loads mid-mission: Stage 2 with its residual and a dispenser, on the full fluid model', () => {
+    expect(l.act).toBe('XIII')
+    const cfg = levelConfig(build({ dispenser: { count: 4 }, payloadId: 'smallsat' }), l)
+    expect(cfg.dispenser).toEqual({ count: 4 })
+    const s = session(l, cfg)
+    expect(s.sim.state.stages.s2.attached).toBe(true)
+    expect(s.sim.state.stages.s1.attached).toBe(false)
+    expect(s.sim.fluidMode).toBe('full')
+    expect(s.sim.altitude / 1000).toBeCloseTo(550, 0)
+    expect(flight(s).n).toBe(4)
+  })
+
+  for (const [n, k] of [[2, 6], [3, 6], [4, 8]] as const) {
+    it(`${n} smallsats, ${k} revolutions per slot: every slot within 0.5° (★★★)`, () => {
+      const s = session(l, levelConfig(build({ dispenser: { count: n }, payloadId: 'smallsat' }), l), { tour: k })
+      const { r } = fly(s, 6, releaseInSlot)
+      const f = flight(s)
+      expect(r?.outcome).toBe('success')
+      expect(f.sats.length).toBe(n)
+      expect(r?.stars.stars).toBe(3)
+      expect(f.precision().slotErrorDeg!).toBeLessThan(0.5)
+      // Every burn a Stage 2 relight on the full fluid model: no NaN, and no starving while it coasts
+      // (a nearly dry tank may starve for a moment under thrust: that is the fluid model).
+      const lit = (t: number) => f.burns.some((b) => t >= b.t0 - 1 && t <= b.t1 + 1)
+      expect(s.sim.state.events.filter((e) => e.type === 'starve' && !lit(e.t))).toEqual([])
+      expect(Number.isFinite(s.sim.feedCoverage('s2'))).toBe(true)
+      console.log(`13.1 n=${n} k=${k}: worst ${f.precision().slotErrorDeg!.toFixed(3)}°, Δv ${s.sim.state.dvSpent.toFixed(1)} m/s, ${(s.sim.state.t / 3600).toFixed(1)} h, burns ${f.burns.map((b) => b.dv.toFixed(1)).join(' ')}`)
+    })
+  }
+
+  it('warp on the full fluid model: a day on rails, engines off, coverage finite and never starving (Review Focus 4)', () => {
+    const s = session(l, levelConfig(build({ dispenser: { count: 3 }, payloadId: 'smallsat' }), l))
+    const cov: number[] = []
+    for (let i = 0; i < 20_000 && s.sim.state.t < DAY; i++) {
+      s.setWarp(1_000_000)
+      s.tick(FRAME)
+      cov.push(s.sim.feedCoverage('s2'))
+    }
+    expect(s.sim.state.t).toBeGreaterThan(DAY * 0.99)
+    expect(cov.every(Number.isFinite)).toBe(true)
+    expect(s.sim.state.events.filter((e) => e.type === 'starve')).toEqual([])
+    expect(s.sim.state.stages.s2.fuel).toBeCloseTo(0.05 * 28_400, 6)
+  })
+
+  it('a smallsat released before Stage 2 has phased fails: slot', () => {
+    const s = session(l, levelConfig(build({ dispenser: { count: 3 }, payloadId: 'smallsat' }), l))
+    let presses = 0
+    const { r } = fly(s, 2, (x) => {
+      // Smallsat 1, then smallsat 2 a minute later, still in slot 1.
+      if (presses === 0 || (presses === 1 && x.sim.state.t > 60)) if (x.deployPayload()) presses++
+    })
+    expect(r?.outcome).toBe('fail')
+    expect(r?.reason).toBe('slot')
+  })
+
+  it('four smallsats on two revolutions per slot: Stage 2 runs dry (fuel)', () => {
+    const s = session(l, levelConfig(build({ dispenser: { count: 4 }, payloadId: 'smallsat' }), l), { tour: 2 })
+    const { r } = fly(s, 6, releaseInSlot)
+    expect(r?.outcome).toBe('fail')
+    expect(r?.reason).toBe('fuel')
+  })
+})

@@ -13,6 +13,7 @@ import type { Vec3 } from '@/sim/vec3'
 import type { KeplerCard } from './kepler'
 import type { FlightPlanChoice, LevelMeta, Need } from './levels'
 import type { GoalCheck } from './mission'
+import { tourNeed, tourPreview, tourSetup, validateTour, type TourGoal } from './grandTour'
 import { nbodyNeed, nbodyPreview, nbodySetup, validateNBody } from './nbodyLevel'
 import { threeBodyNeed, threeBodyPreview, threeBodySetup, validateThreeBody } from './threeBody'
 
@@ -66,10 +67,11 @@ export interface GalaxyGoal {
   holdPeriods: number
 }
 
-export type FieldGoal = LibrationGoal | StationGoal | LunarOrbitGoal | CircumbinaryGoal | GalaxyGoal
+export type FieldGoal = LibrationGoal | StationGoal | LunarOrbitGoal | CircumbinaryGoal | GalaxyGoal | TourGoal
 
 export function isFieldGoal(g: { type: string }): g is FieldGoal {
-  return g.type === 'libration' || g.type === 'station' || g.type === 'lunar-orbit' || g.type === 'circumbinary' || g.type === 'galaxy-orbit'
+  return g.type === 'libration' || g.type === 'station' || g.type === 'lunar-orbit' || g.type === 'circumbinary' || g.type === 'galaxy-orbit' ||
+    g.type === 'slots' || g.type === 'fetch' || g.type === 'aerocapture' || g.type === 'tour'
 }
 
 /** Player choices of the Act IX–X levels (Design view). */
@@ -86,10 +88,12 @@ export interface FieldChoice {
   /** 10.3: target radius, binary semi-major axes, and time of flight, days. */
   targetAb?: number
   tofDays?: number
+  /** Act XIII: the level's one knob (revolutions per slot, PDI range, periapsis aim, the tour). */
+  tour?: number
 }
 
 /** Numbers the ★★ / ★★★ tests of these levels read. */
-export type FieldMetric = 'dvOverBestPct' | 'trimDvMs' | 'lowEnergy' | 'insideCriticalPct' | 'radiusOverCriticalPct' | 'transferDays'
+export type FieldMetric = 'dvOverBestPct' | 'trimDvMs' | 'lowEnergy' | 'insideCriticalPct' | 'radiusOverCriticalPct' | 'transferDays' | 'slotErrorDeg' | 'dockMs' | 'apoErrorPct' | 'tourDvMs'
 
 export type FieldFail =
   | 'gate-shut'
@@ -105,6 +109,13 @@ export type FieldFail =
   | 'ejected'
   | 'off-orbit'
   | 'fuel'
+  | 'slot'
+  | 'no-ascent'
+  | 'skip-out'
+  | 'burn-up'
+  | 'missed-flyby'
+  | 'no-capture'
+  | 'collision'
 
 // ---------------------------------------------------------------------------
 // HUD and scene
@@ -119,7 +130,7 @@ export interface FieldRow {
 }
 
 export interface FieldHud {
-  level: 'IX' | 'X'
+  level: 'IX' | 'X' | 'XIII'
   kind: string
   /** Short status line (what happens next). */
   status: string
@@ -139,6 +150,8 @@ export interface FieldBody {
   /** Radius in view units (drawn at least a few pixels). */
   radius: number
   color: string
+  /** How to draw it (absent: by size, see FieldScene). */
+  look?: 'earth' | 'body' | 'star'
 }
 
 /** What the Launch view draws for these levels. */
@@ -161,6 +174,9 @@ export interface FieldScene {
   arrow: Vec3 | null
   /** Changes whenever the static parts (zvc, guides) are rebuilt. */
   version: number
+  /** Act XIII: the five zoom stops (half heights, view units) and the opening one (absent: from the extent). */
+  stops?: [number, number, number, number, number]
+  startStop?: number
 }
 
 /** What the Design-view planner shows for the player's choice (all solved on the flight's own model). */
@@ -169,6 +185,8 @@ export interface FieldPreview {
   rows: FieldRow[]
   /** The plan reaches the goal on the planner's model. */
   ok: boolean
+  /** Act XIII: the plan's Δv for the build at hand, m/s (the badge's Need; absent: the level's Need). */
+  needMs?: number
   note: string
   plot: {
     /** Half width of the plot, in the plot's units (rotating: Earth–Moon distances; inertial: AU). */
@@ -197,7 +215,9 @@ export interface FieldFlown {
 // ---------------------------------------------------------------------------
 
 export interface FieldFlight {
-  readonly level: 'IX' | 'X'
+  readonly level: 'IX' | 'X' | 'XIII'
+  /** J (Act XIII): release what the flight lets go (a smallsat, a rover); true when it did. Absent: the sim's own release. */
+  release?(): boolean
   /** Before each stepped sim step: the guidance (burns, trims). */
   beforeStep(dt: number, input: PilotInput): void
   /** After each stepped sim step and after each coast. */
@@ -238,23 +258,28 @@ export function isFieldLevel(level: Pick<LevelMeta, 'goal'>): boolean {
 export function fieldSetup(level: LevelMeta, plan: FlightPlanChoice = {}): FieldSetup | null {
   if (level.threeBody) return threeBodySetup(level, plan)
   if (level.nbody) return nbodySetup(level, plan)
+  if (level.tour) return tourSetup(level, plan)
   return null
 }
 
 export function fieldPreview(level: LevelMeta, plan: FlightPlanChoice = {}): FieldPreview | null {
   if (level.threeBody) return threeBodyPreview(level, plan)
   if (level.nbody) return nbodyPreview(level, plan)
+  if (level.tour) return tourPreview(level, plan)
   return null
 }
 
 export function fieldNeed(level: LevelMeta, plan: FlightPlanChoice = {}): Need | null {
   if (level.threeBody) return threeBodyNeed(level, plan)
   if (level.nbody) return nbodyNeed(level, plan)
+  if (level.tour) return tourNeed(level, plan)
   return null
 }
 
 export function validateField(level: LevelMeta, fail: (why: string) => never): void {
   if (!isFieldGoal(level.goal)) return
+  // Act XIII: a mid-mission start (the start orbit is the level's own).
+  if (level.tour) return validateTour(level, fail)
   if (level.start) fail('a three-body or n-body level sets its own start')
   if (level.threeBody) validateThreeBody(level, fail)
   else if (level.nbody) validateNBody(level, fail)

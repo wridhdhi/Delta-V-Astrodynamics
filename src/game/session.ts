@@ -1527,6 +1527,8 @@ export class FlightSession {
     if (this.sim.capsuleMode()) return this.sim.state.stages.kick.attached && !this.sim.isBurning('kick') ? this.sim.jettisonRetro() : false
     // Act VI: J drops the departure stage; the probe stays on its own.
     if (this.voyage) return this.sim.dropDeparture()
+    // Act XIII: the flight's own release (a smallsat off the dispenser).
+    if (this.field?.release) return this.field.release()
     return this.sim.deployPayload()
   }
 

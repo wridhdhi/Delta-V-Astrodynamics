@@ -337,7 +337,7 @@ export function useDesignDerived(): DesignDerived {
     const satelliteOnly = level.start?.satelliteOnly === true
     const capsule = Boolean(level.hardware?.includes('capsule'))
     // Act VI: only the departure stage and the probe fly (the launcher is gone).
-    const voyage = Boolean(level.voyage) || isFieldLevel(level)
+    const voyage = Boolean(level.voyage) || (isFieldLevel(level) && level.start?.upperFuelFraction === undefined)
     const lander = Boolean(level.lander)
     const stats = voyage || lander ? voyageBuild(config, need?.total ?? 1) : evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule, level.fluid)
     // A level with no Δv Need (a prediction) has no margin to speak of.

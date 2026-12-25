@@ -1,0 +1,54 @@
+{
+  "act": "XIII",
+  "title": "Grand Tour",
+  "chapter": "15",
+  "levels": [
+    {
+      "id": "13.1",
+      "name": "Delivery Run",
+      "brief": "Release smallsats one by one into evenly spaced slots.",
+      "text": "Stage 2 is in a 550 km circular orbit at 53° with the last 5% of its tank, a dispenser on top. Press J to release the first smallsat: it sets slot 1. Between releases the guidance climbs onto a longer phasing orbit, flies it the number of times you pick in the Design view, and drops back onto the parking orbit one slot behind. Release the next smallsat there (J). The smallsats have no engines, so where each is released is where it stays. Fewer revolutions cost more Δv; Stage 2 cannot use its last residual.",
+      "goal": {
+        "type": "slots",
+        "slotTolDeg": 0.5,
+        "failDeg": 3,
+        "altTolKm": 10,
+        "watchOrbits": 1
+      },
+      "start": {
+        "type": "orbit",
+        "altitudeKm": 550,
+        "inclinationDeg": 53,
+        "upperFuelFraction": 0.05
+      },
+      "tour": {
+        "kind": "delivery",
+        "choice": { "min": 2, "max": 12, "step": 1, "default": 6 }
+      },
+      "build": {
+        "payloads": ["smallsat"],
+        "deliveries": ["dispenser"],
+        "boosters": []
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.01,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": ["payload-sep", "payload-sep", "payload-sep", "payload-sep"],
+      "secondStar": {
+        "metric": "slotErrorDeg",
+        "max": 1.5,
+        "label": "every smallsat within 1.5° of its slot"
+      },
+      "precision": {
+        "metric": "slotErrorDeg",
+        "max": 0.5,
+        "label": "every smallsat within 0.5° of its slot"
+      }
+    }
+  ]
+}

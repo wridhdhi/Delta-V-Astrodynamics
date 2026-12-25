@@ -114,7 +114,8 @@ const thrustText = (n: number) => (n >= 1000 ? `${kN(n)} kN` : `${Math.round(n)}
 
 /** The vacuum Δv budget of what flies on this level (the whole stack from the pad; from orbit, only what is left). */
 export function stackBudget(level: LevelMeta, flown: VehicleConfig): DeltaVBudget {
-  if (level.voyage || isFieldLevel(level) || level.lander) return voyageBuild(flown, 1).budget
+  // Act XIII · 13.1: a field level that starts on Stage 2's residual counts Stage 2.
+  if (level.voyage || (isFieldLevel(level) && level.start?.upperFuelFraction === undefined) || level.lander) return voyageBuild(flown, 1).budget
   return evaluateBuild(flown, 1, Boolean(level.start), level.start?.satelliteOnly === true, Boolean(level.hardware?.includes('capsule')), level.fluid).budget
 }
 
