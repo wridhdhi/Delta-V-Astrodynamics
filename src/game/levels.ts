@@ -27,7 +27,7 @@ import { rendezvousIdealDv } from './rendezvous'
 import { geostationaryRadius, lonDiffDeg, phasingPlan, type PhasingPlan } from './slot'
 import { isVoyageGoal, validateVoyage, voyageSetup, type VoyageChoice, type VoyageGoal, type VoyageSpec } from './voyage'
 import { isRealOrbitGoal, realOrbitConfig, realOrbitPlan, validateRealOrbit, type RealOrbitChoice, type RealOrbitGoal, type RealOrbitSpec } from './realOrbits'
-import { heavyConfig, heavyNeed, isHeavyGoal, validateHeavy, type HeavyGoal } from './heavy'
+import { heavyConfig, heavyNeed, heavyOpts, isHeavyGoal, validateHeavy, type HeavyChoice, type HeavyGoal } from './heavy'
 import type { BodyId } from '@/sim/bodies'
 import act7 from './levels/act7.json'
 import { isLanderGoal, validateLander, type LanderChoice, type LanderGoal, type LanderSpecData } from './lander'
@@ -253,7 +253,7 @@ export interface BiEllipticSpec {
 }
 
 /** Flight-plan choices the player makes before launch. */
-export interface FlightPlanChoice extends VoyageChoice, RealOrbitChoice, LanderChoice, FieldChoice {
+export interface FlightPlanChoice extends VoyageChoice, RealOrbitChoice, LanderChoice, FieldChoice, HeavyChoice {
   /** Bi-elliptic turn-around radius r_b / r₁. */
   turnRatio?: number
   /** GEO phasing: revolutions of the drift orbit (≈ days). */
@@ -871,7 +871,7 @@ export function levelNeed(level: LevelMeta, site: LaunchSite = getSite(DEFAULT_S
     const ideal = n ? n.ideal : 0
     return { kind: 'transfer', ideal, losses: loss, spin: 0, total: ideal + loss, burns: n ? n.dv.map(Math.abs) : [] }
   }
-  if (isHeavyGoal(level.goal)) return heavyNeed(level.goal, loss)
+  if (isHeavyGoal(level.goal)) return heavyNeed(level.goal, loss, heavyOpts(level, plan))
   if (level.goal.type === 'rendezvous') {
     // The impulsive Δv of the plan the player chose (Act V planners), plus the allowance.
     const ideal = rendezvousIdealDv(level, plan, MU)

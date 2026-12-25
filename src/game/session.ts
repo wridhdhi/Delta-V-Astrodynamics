@@ -29,7 +29,7 @@ import { padMissM, stagingSnapshot } from './landingPlan'
 import { RendezvousFlight, rendezvousStart, type RendezvousFlown } from './rendezvous'
 import { bodyState, type BodyId } from '@/sim/bodies'
 import { extFlightsFor, extGoalCheck } from './extFlight'
-import type { HeavyFlight, HeavyFlown } from './heavy'
+import { heavyInclinationDeg, type HeavyFlight, type HeavyFlown } from './heavy'
 import type { RealFlown, RealOrbitFlight } from './realOrbits'
 import { isLanderGoal, LanderFlight, type LanderFlown } from './lander'
 import { fieldSetup, type FieldFlight, type FieldFlown } from './fieldFlight'
@@ -526,7 +526,8 @@ export class FlightSession {
     this.targetAltitude = goalAltitude(level)
     this.goalInclination = level.goal.type === 'orbit' ? goalInclinationDeg(level, this.site) : null
     // Aim for what a direct ascent from this site can reach (a pad above the goal inclination flies due east).
-    const inclination = flyableInclinationDeg(level, this.site)
+    // 45: a launch to the west aims at 180° (the sim's reference heading points west from the pad).
+    const inclination = heavyInclinationDeg(level, opts.plan) ?? flyableInclinationDeg(level, this.site)
     const lap = level.autopilot ?? {}
     const aimAltitude = lap.targetAltitudeKm !== undefined ? lap.targetAltitudeKm * 1000 : this.targetAltitude
     // Act VI: a voyage starts about its own body, on patched conics from its epoch.

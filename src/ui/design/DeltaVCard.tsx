@@ -119,7 +119,9 @@ export function DeltaVCard() {
                       ? `Perigee to the surface ${Math.round(d.need.ideal)} + ${Math.round(d.need.losses)} finite`
                     : d.need.kind === 'none'
                       ? 'No burn: this one is worked out, not flown'
-                      : `${fmtKms(d.need.ideal)} orbit + ${fmtKms(d.need.losses)} loss − ${fmtKms(d.need.spin)} spin`
+                      : d.need.spin < 0
+                        ? `${fmtKms(d.need.ideal)} orbit + ${fmtKms(d.need.losses)} loss + ${fmtKms(-d.need.spin)} against the spin`
+                        : `${fmtKms(d.need.ideal)} orbit + ${fmtKms(d.need.losses)} loss − ${fmtKms(d.need.spin)} spin`
           }
         />
         {k ? (

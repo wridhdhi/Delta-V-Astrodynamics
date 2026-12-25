@@ -402,7 +402,9 @@ export const CHECK_NAMES: Record<BuildCheckId, string> = {
 export function needWhy(n: Need): string {
   switch (n.kind) {
     case 'orbit':
-      return `need = v_orbit + losses − spin = ${kms(n.ideal)} + ${kms(n.losses)} − ${kms(n.spin)} = ${kms(n.total)} km/s`
+      return n.spin < 0
+        ? `need = v_orbit + losses + the spin against you = ${kms(n.ideal)} + ${kms(n.losses)} + ${kms(-n.spin)} = ${kms(n.total)} km/s`
+        : `need = v_orbit + losses − spin = ${kms(n.ideal)} + ${kms(n.losses)} − ${kms(n.spin)} = ${kms(n.total)} km/s`
     case 'hop':
       return `need = climb + losses = ${kms(n.ideal)} + ${kms(n.losses)} = ${kms(n.total)} km/s`
     default:
@@ -424,12 +426,14 @@ export function buildChecks(level: LevelMeta, config: VehicleConfig, site: Launc
   const budget = stackBudget(level, flown)
   const parts = (['boosters', 's1', 's2', 'kick', 'sat'] as const).map((id) => budget.byStage[id].dv).filter((x) => x > 0)
   const dvOk = need.total <= 0 || budget.total >= need.total
+  // 45: launched against the spin (negative spin in the Need): the heading, on the Mission step's planner, is the fix.
+  const against = !dvOk && need.spin < 0 && steps.includes('mission')
   out.push({
     id: 'dv',
     ok: dvOk,
-    text: need.total <= 0 ? `Δv ${kms(budget.total)} km/s · no burn needed here` : `Δv ${kms(budget.total)} km/s · needs ${kms(need.total)} km/s${dvOk ? '' : ` · short ${kms(need.total - budget.total)}`}`,
+    text: need.total <= 0 ? `Δv ${kms(budget.total)} km/s · no burn needed here` : `Δv ${kms(budget.total)} km/s · needs ${kms(need.total)} km/s${dvOk ? '' : ` · short ${kms(need.total - budget.total)}`}${against ? ' · launched against the spin' : ''}`,
     why: `Δv = Σ Isp·g₀·ln(m₀/m_f) = ${parts.length ? parts.map(kms).join(' + ') : '0'} = ${kms(budget.total)} km/s; ${needWhy(need)}`,
-    fixStep: dvOk ? null : dvFix(level, flown, steps),
+    fixStep: dvOk ? null : against ? 'mission' : dvFix(level, flown, steps),
   })
 
   if (pad) {
@@ -568,6 +572,8 @@ export interface StepAdvice {
  */
 export function stepAdvice(step: BuilderStepId, level: LevelMeta, config: VehicleConfig, site: LaunchSite = resolveSite(level), plan: FlightPlanChoice = {}): StepAdvice | null {
   const steps = builderSteps(level)
+  // The Mission step has no parts to try (45's heading lives on its planner).
+  if (step === 'mission') return null
   const failing = buildChecks(level, config, site, plan).filter((c) => !c.ok && c.fixStep === step)
   if (!failing.length) return null
   const opts = stepOptions(step, level, config, site)

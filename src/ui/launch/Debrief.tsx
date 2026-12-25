@@ -162,7 +162,7 @@ function winTitle(hud: FlightHud, fromOrbit: boolean): string {
   if (hud.rendezvous) return hud.rendezvous.dock ? `Docked with ${hud.rendezvous.targetName}` : `On station by ${hud.rendezvous.targetName}`
   if (hud.field) return hud.field.kind === 'l1' ? 'Stopped at L1' : hud.field.kind === 'halo' ? 'On station on the halo' : hud.field.kind === 'capture' ? 'In orbit about the Moon' : hud.field.kind === 'binary' ? 'In orbit about two suns' : 'On the chosen orbit'
   if (hud.voyage) return hud.voyage.goal.type === 'capture' ? `In orbit about ${hud.voyage.targetName}` : hud.voyage.goal.type === 'flyby' ? `Past ${hud.voyage.targetName}, turned toward the Sun` : `Past ${hud.voyage.targetName}`
-  if (hud.ext) return hud.ext.kind === 'sunsync' ? 'Sun-synchronous' : hud.ext.kind === 'molniya' ? 'Perigee frozen at 63.4°' : hud.ext.kind === 'decay' ? 'Back into the air in time' : 'In orbit about Gravis'
+  if (hud.ext) return hud.ext.kind === 'sunsync' ? 'Sun-synchronous' : hud.ext.kind === 'molniya' ? 'Perigee frozen at 63.4°' : hud.ext.kind === 'decay' ? 'Back into the air in time' : `In orbit about ${hud.ext.bodyName ?? 'Gravis'}`
   if (hud.landing) return 'The booster is home'
   if (hud.entry) return hud.entry.target ? `Splashdown by the ${hud.entry.target.name.toLowerCase()}` : 'Splashdown'
   if (hud.target.type === 'altitude') return 'Space reached'

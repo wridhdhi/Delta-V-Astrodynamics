@@ -2,6 +2,13 @@
   "act": "XII",
   "title": "Other Suns",
   "chapter": "8–12",
+  "sites": [
+    {
+      "id": "widdershins-equator",
+      "name": "Widdershins Equator",
+      "latitudeDeg": 0
+    }
+  ],
   "levels": [
     {
       "id": "12.1",
@@ -139,6 +146,64 @@
         "metric": "c3OverMinPct",
         "max": 10,
         "label": "C3 within 10% of the porkchop's least"
+      }
+    },
+    {
+      "id": "12.3",
+      "name": "Backwards World",
+      "brief": "Reach orbit from a world that spins the wrong way.",
+      "text": "Widdershins has Earth’s mass and size, 1 g at the surface, and a 6-hour day, turning backwards: the Sun rises in the west. Its equator moves west at ωR = 1.86 km/s, four times Earth’s 0.46 km/s and the other way. A rocket on the pad already has that speed. Launch west and it is a fifth of orbital speed for free; launch east, the habit of every pad on Earth, and the rocket has to cancel it before it builds any: 3.7 km/s more. No stack in this hangar has that to spare. The orbit you reach goes round backwards too: inclination 180°.",
+      "goal": {
+        "type": "heavy",
+        "periapsisMinKm": 150,
+        "chooseDirection": true
+      },
+      "body": "widdershins",
+      "sites": [
+        "widdershins-equator"
+      ],
+      "build": {
+        "payloads": [
+          "relay1",
+          "comsat"
+        ],
+        "deliveries": [
+          "direct"
+        ],
+        "boosters": [
+          "standard",
+          "small",
+          "large",
+          "liquid"
+        ],
+        "engines": [
+          "kerolox",
+          "keroloxVac"
+        ]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 2,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": true,
+        "circularize": false
+      },
+      "breakpoints": [
+        "liftoff",
+        "booster-sep",
+        "meco",
+        "seco"
+      ],
+      "secondStar": {
+        "metric": "s2ShortKg",
+        "max": 1500,
+        "label": "0.5 t or more of Stage 2 propellant left"
+      },
+      "precision": {
+        "metric": "s2ShortKg",
+        "max": 500,
+        "label": "1.5 t or more of Stage 2 propellant left"
       }
     }
   ]

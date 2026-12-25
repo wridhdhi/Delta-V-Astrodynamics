@@ -10,7 +10,7 @@ import { ENGINES, type EngineId } from '@/sim/parts'
 import { buildVehicle, DEFAULT_VEHICLE, type VehicleConfig, type VehicleSpec } from '@/sim/vehicle'
 import { voyageBuild, type VoyageChoice } from '@/game/voyage'
 import type { RealOrbitChoice } from '@/game/realOrbits'
-import { heavyNumbers, isHeavyGoal } from '@/game/heavy'
+import { heavyNumbers, heavyOpts, isHeavyGoal, type HeavyChoice } from '@/game/heavy'
 import type { LanderChoice } from '@/game/lander'
 import { isFieldLevel, type FieldChoice } from '@/game/fieldFlight'
 import { currentSiteId, useApp } from './app'
@@ -50,7 +50,7 @@ interface DesignState {
   /** Act VI: the voyage choices (TLI, porkchop cell, flyby or capture periapsis), per level id. */
   voyageChoice: Record<string, VoyageChoice & FieldChoice>
   /** Act VIII: the inclination (8.1, 8.2) and the ceiling answer (8.3), per level id. */
-  realChoice: Record<string, RealOrbitChoice>
+  realChoice: Record<string, RealOrbitChoice & HeavyChoice>
   /** Act VII: the lander choice (PDI range, separation height, canopy, liftoff), per level id. */
   landerChoice: Record<string, LanderChoice>
 
@@ -76,7 +76,7 @@ interface DesignState {
   setLandingAlt: (levelId: string, m: number) => void
   setRendezvousPlan: (levelId: string, patch: RendezvousPlan) => void
   setVoyageChoice: (levelId: string, patch: VoyageChoice & FieldChoice) => void
-  setRealChoice: (levelId: string, patch: RealOrbitChoice) => void
+  setRealChoice: (levelId: string, patch: RealOrbitChoice & HeavyChoice) => void
   /** 10.1: heavy boosters (0, 2, 4, 6) in place of the standard ones. */
   setHeavyBoosters: (n: number) => void
   /** 8.3: the drag sail on Kite-7. */
@@ -200,7 +200,7 @@ export function planChoiceFor(
   landingAlt: Record<string, number> = useDesign.getState().landingAlt,
   rendezvousPlan: Record<string, RendezvousPlan> = useDesign.getState().rendezvousPlan,
   voyageChoice: Record<string, VoyageChoice & FieldChoice> = useDesign.getState().voyageChoice,
-  realChoice: Record<string, RealOrbitChoice> = useDesign.getState().realChoice,
+  realChoice: Record<string, RealOrbitChoice & HeavyChoice> = useDesign.getState().realChoice,
   landerChoice: Record<string, LanderChoice> = useDesign.getState().landerChoice,
 ): FlightPlanChoice {
   const k = turnRatio[levelId]
@@ -346,7 +346,7 @@ export function useDesignDerived(): DesignDerived {
     if (isBuildLevel(level) && !upperOnly) stats.twr = liftoffNumbers(level, config, resolveSite(level, siteId)).twr
     // In orbit there is no weight to lift: any thrust will do.
     // 10.1: thrust-to-weight at Gravis's gravity, not Earth's.
-    if (isHeavyGoal(level.goal)) stats.twr = heavyNumbers(config, level.goal.periapsisMinKm).twr
+    if (isHeavyGoal(level.goal)) stats.twr = heavyNumbers(config, level.goal.periapsisMinKm, heavyOpts(level, plan)).twr
     const canFly = upperOnly || voyage || lander ? stats.twr > 0 : stats.twr > 1
     let kick: KickCheck | null = null
     const burns = need?.burns

@@ -21,6 +21,7 @@ import {
 } from '@/game/builder'
 import { levelConfig, levelNeed, type FlightPlanChoice, type LaunchSite, type LevelMeta } from '@/game/levels'
 import { cn } from '@/lib/utils'
+import { BODIES } from '@/sim/bodies'
 import { G0 } from '@/sim/constants'
 import { SLOTS } from '@/sim/parts'
 import { buildVehicle, type VehicleConfig } from '@/sim/vehicle'
@@ -225,7 +226,7 @@ function MissionPanel({ level, site, plan, config }: StepPanelProps) {
         <span className="text-muted">Air at the pad</span>
         <span className="text-right tabular-nums">{w.air ? `${(w.air.p0 / 1000).toFixed(1)} kPa · ${w.air.rho0.toFixed(2)} kg/m³` : 'none (vacuum)'}</span>
         <span className="text-muted">Spin</span>
-        <span className="text-right tabular-nums">{Number.isFinite(w.dayH) ? `pad ${Math.round(w.spinMs)} m/s · day ${w.dayH.toFixed(1)} h` : 'none'}</span>
+        <span className="text-right tabular-nums">{Number.isFinite(w.dayH) ? `pad ${Math.round(w.spinMs)} m/s ${BODIES[level.body ?? 'earth'].rotationRate < 0 ? 'west' : 'east'} · day ${w.dayH.toFixed(1)} h` : 'none'}</span>
         <span className="text-muted">Weight</span>
         <span className="text-right tabular-nums">{Math.round((lift.mass * lift.g) / 1000).toLocaleString('en-US')} kN</span>
         <span className="col-span-2 text-right text-2xs tabular-nums text-muted">

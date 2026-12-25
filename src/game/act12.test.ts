@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { BODIES, orbitalPeriod } from '@/sim/bodies'
-import { CINDER, FLINT_WORLD } from '@/sim/otherSunsBodies'
+import { CINDER, FLINT_WORLD, WIDDERSHINS } from '@/sim/otherSunsBodies'
 import { DEFAULT_VEHICLE, type VehicleConfig } from '@/sim/vehicle'
 import { buildChecks, builderSteps } from './builder'
-import { getLevel, levelConfig, levelNeed, type LevelMeta } from './levels'
+import { heavyNumbers, heavyOpts } from './heavy'
+import { getLevel, levelConfig, levelNeed, type FlightPlanChoice, type LevelMeta } from './levels'
 import { hopBestOnDay, hopNumbers, synodicPeriod } from './otherSuns'
 import { FlightSession } from './session'
 import { porkchop, voyageSetup, type VoyageSpec } from './voyage'
@@ -198,4 +199,69 @@ describe('Act XII · 12.2 Wait or Burn', () => {
       expect(d.titles).toContain('Tug dry · short of the window')
     }
   }, 60_000)
+})
+
+describe('Act XII · 12.3 Backwards World', () => {
+  const l = () => getLevel('12.3')
+  const G0 = 9.80665
+  const stack = (patch: Partial<VehicleConfig> = {}) => levelConfig({ ...DEFAULT_VEHICLE, ...patch }, l())
+  const STACKS: Partial<VehicleConfig>[] = [{}, { boosterCount: 4 }, { boosterCount: 4, boosterKind: 'small' }, { boosterCount: 4, boosterKind: 'large' }, { boosterCount: 4, boosterKind: 'liquid' }, { payloadId: 'comsat', boosterCount: 4, boosterKind: 'large' }]
+  const launch = (config: VehicleConfig, plan: FlightPlanChoice) => {
+    const s = new FlightSession(config, l(), { plan })
+    s.ignite()
+    for (let frames = 0; (!s.result || s.breakpoint) && s.sim.state.t < 3600; frames++) {
+      if (frames > 400_000) throw new Error(`stalled at t = ${s.sim.state.t.toFixed(1)} s`)
+      if (s.breakpoint) s.continueBreakpoint()
+      s.setWarp(1e12)
+      s.tick(FRAME)
+    }
+    return { r: s.result!, s }
+  }
+
+  it('Widdershins: Earth’s mass and size, 1 g, a 6 h day turning backwards: the equator moves west at ωR = 1.86 km/s', () => {
+    expect(WIDDERSHINS.surfaceGravity / G0).toBeCloseTo(1, 9)
+    expect(WIDDERSHINS.massEarths).toBeCloseTo(1.008, 3)
+    expect(WIDDERSHINS.radiusEarths).toBeCloseTo(1.004, 3)
+    expect(BODIES.widdershins.rotationRate).toBeLessThan(0)
+    expect((2 * Math.PI) / -BODIES.widdershins.rotationRate / 3600).toBeCloseTo(6, 9)
+    expect(-BODIES.widdershins.rotationRate * BODIES.widdershins.radius).toBeCloseTo(1_862.4, 0)
+    // Well short of break-up: ω²R/g = 5.5%.
+    expect((BODIES.widdershins.rotationRate ** 2 * BODIES.widdershins.radius) / G0).toBeLessThan(0.06)
+  })
+
+  it('the Need: west takes ωR off the climb, east adds it: 2ωR = 3.7 km/s apart; every stack in the hangar is short going east, none going west', () => {
+    const west = levelNeed(l(), undefined, { launchDir: 'west' }), east = levelNeed(l(), undefined, {})
+    expect(east.total - west.total).toBeCloseTo(2 * 1_862.4, 0)
+    expect(east.spin).toBeLessThan(0)
+    for (const p of STACKS) {
+      const dv = (plan: FlightPlanChoice) => buildChecks(l(), stack(p), undefined, plan).find((x) => x.id === 'dv')!.ok
+      expect(dv({})).toBe(false)
+      expect(dv({ launchDir: 'west' })).toBe(true)
+    }
+    const n = heavyNumbers(stack(), 150, heavyOpts(l(), { launchDir: 'west' }))
+    expect(n.padAlong).toBeCloseTo(1_862.4, 0)
+    expect(n.model.outcome).toBe('orbit')
+    expect(heavyNumbers(stack({ boosterCount: 4, boosterKind: 'liquid' }), 150, heavyOpts(l(), {})).model.outcome).not.toBe('orbit')
+  }, 60_000)
+
+  it('west on four large solids: orbit at inclination 180° with ≥ 1.5 t of Stage 2 left, ★★★; west on the default pair: ★★', () => {
+    const big = launch(stack({ boosterCount: 4, boosterKind: 'large' }), { launchDir: 'west' })
+    expect(big.r.outcome).toBe('success')
+    expect(big.r.stars.stars).toBe(3)
+    expect(big.r.heavy!.peAlt / 1000).toBeGreaterThanOrEqual(150)
+    expect(big.r.heavy!.s2Left).toBeGreaterThan(1_500)
+    expect((big.s.sim.elements().inc * 180) / Math.PI).toBeGreaterThan(179)
+    const pair = launch(stack(), { launchDir: 'west' })
+    expect(pair.r.outcome).toBe('success')
+    expect(pair.r.stars.stars).toBe(2)
+  }, 120_000)
+
+  it('east, the habit from Earth, falls back against the spin with every stack: fail, against-spin', () => {
+    for (const p of [{}, { boosterCount: 4, boosterKind: 'large' }, { boosterCount: 4, boosterKind: 'liquid' }] as Partial<VehicleConfig>[]) {
+      const { r } = launch(stack(p), {})
+      expect(r.outcome).toBe('fail')
+      expect(r.reason).toBe('against-spin')
+      expect(r.heavy!.peAlt).toBeLessThan(0)
+    }
+  }, 180_000)
 })

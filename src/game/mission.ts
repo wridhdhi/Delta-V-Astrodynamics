@@ -229,6 +229,7 @@ export type FailReason =
   | 'lifetime'
   | 'no-liftoff'
   | 'fell-back'
+  | 'against-spin'
   | LanderFailReason
   | FieldFail
 
@@ -365,6 +366,10 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   'fell-back': {
     title: 'Fell back',
     text: 'Every stage burned out short of orbital speed. Orbit here needs √(μ/r) and the gravity loss grows with g: more thrust early (heavy boosters) and more Δv, or it falls back.',
+  },
+  'against-spin': {
+    title: 'Launched against the spin',
+    text: 'Every stage burned out short of orbital speed. The pad moves with the ground at ωR: a launch with the turn starts with that much of orbital speed, a launch against it has to cancel it first, 2ωR more Δv in all. A world that spins backwards turns west: launch west.',
   },
   'gate-shut': {
     title: 'The gate stayed shut',
