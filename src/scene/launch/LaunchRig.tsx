@@ -7,12 +7,12 @@ import { keyboard } from '@/input/controller'
 import { DEG } from '@/sim/constants'
 import { DOCK } from '@/sim/rcs'
 import type { PilotInput } from '@/sim/simulation'
-import { cross3, dot3, normalize3, quatMul, reject3, rotateAxis3, vec3, type Quat, type Vec3 } from '@/sim/vec3'
+import { cross3, normalize3, quatMul, reject3, rotateAxis3, vec3, type Quat, type Vec3 } from '@/sim/vec3'
 import { ALTITUDE_EXAGGERATION, useFlight } from '@/store/flight'
 import { DIM } from '../rocketGeometry'
 import { stackExtent } from './rocketParts'
 import { cameras, lightFromCamera, targetPlaneNormal } from './frames'
-import { exaggerationWeight, minRocketPx, PRIORITY_CAMERA, PRIORITY_SIM, resetViewBody, S_TRUE, smoothstep, USER_EL_MAX, view, zoomToHalfHeight } from './view'
+import { exaggerationWeight, minRocketPx, PRIORITY_CAMERA, PRIORITY_SIM, resetViewBody, rotationBetween, S_TRUE, smoothstep, USER_EL_MAX, view, zoomToHalfHeight } from './view'
 
 /** The focus sits this far above the screen centre: the dock covers the bottom. */
 const FOCUS_LIFT_PX = 64
@@ -75,19 +75,6 @@ function elevate(up: Vec3, back: Vec3, el: number) {
     up[i] = u * c - b * s
     back[i] = b * c + u * s
   }
-}
-
-/** Shortest rotation taking unit a to unit b, [w, x, y, z]. */
-function rotationBetween(a: Readonly<Vec3>, b: Readonly<Vec3>, out: Quat): Quat {
-  const c = cross3(a, b)
-  const w = 1 + dot3(a, b)
-  if (w < 1e-9) {
-    out[0] = 1; out[1] = 0; out[2] = 0; out[3] = 0
-    return out
-  }
-  const l = Math.hypot(w, c[0], c[1], c[2])
-  out[0] = w / l; out[1] = c[0] / l; out[2] = c[1] / l; out[3] = c[2] / l
-  return out
 }
 
 /**
@@ -220,6 +207,7 @@ export function CameraRig() {
       for (let i = 0; i < 3; i++) view.anchor[i] = view.anchor[i]! + (v.tg[i]! - view.centre[i]!) * w
     }
     resetViewBody()
+    for (let i = 0; i < 3; i++) view.craftTrue[i] = s.r[i]!
     view.ready = true
 
     const aspect = width / height

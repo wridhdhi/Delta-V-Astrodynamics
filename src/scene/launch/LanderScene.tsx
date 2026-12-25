@@ -8,6 +8,8 @@
  * The limb is a triangle fan from the body's centre to an arc recomputed
  * every frame around the point under the craft (its chords stay well under
  * a pixel at any zoom, where a sphere mesh would sag by hundreds of metres).
+ * The ground is shaded as ground (landerGround): the body's colour lit by
+ * the Sun, darker with depth, with the dotted local grid of the Earth view.
  * Positions are relative to the view centre in float64 before they reach
  * the GPU. The craft is drawn to scale, magnified so it is never smaller
  * than CRAFT_MIN_PX; its parts follow the sim (shell, canopies, legs,
@@ -33,7 +35,8 @@ import { cameras, lightFromCamera } from './frames'
 import { FlightDriver } from './LaunchRig'
 import { Sky } from './Sky'
 import { CraftOverlay } from './CraftOverlay'
-import { PRIORITY_CAMERA, view } from './view'
+import { groundSun, makeGroundMaterial, updateGround } from './landerGround'
+import { PRIORITY_CAMERA, setStretchBody, view } from './view'
 
 const ARC_POINTS = 160
 const CIRCLE_POINTS = 256
@@ -113,6 +116,8 @@ function LanderRig() {
     view.body.R = sim.radius
     view.spin = 0
     view.spinRate = 0
+    setStretchBody(view.body.c, sim.radius)
+    for (let i = 0; i < 3; i++) view.craftTrue[i] = r[i]!
     view.ready = true
     m4.makeBasis(new THREE.Vector3(...rt), new THREE.Vector3(...u), new THREE.Vector3(...b))
     q.setFromRotationMatrix(m4)
@@ -141,7 +146,7 @@ function LanderRig() {
   )
 }
 
-/** The body's limb (a fan to an arc around the point under the craft), the top of the air, the site. */
+/** The body's limb (a fan to an arc around the point under the craft, shaded as ground), the top of the air, the site. */
 function GroundLayer() {
   const sess = useFlight((st) => st.session)
   const body = sess?.sim.state.body ?? 'moon'
@@ -154,7 +159,9 @@ function GroundLayer() {
     g.setIndex(idx)
     return g
   }, [])
-  const mat = useMemo(() => new THREE.MeshBasicMaterial({ color: B.color, side: THREE.DoubleSide }), [B.color])
+  const mat = useMemo(() => makeGroundMaterial(B.color), [B.color])
+  // The Sun: up and to the west of the site (+x at the start), fixed while the ground turns under it.
+  const sun = useMemo(() => groundSun([1, 0, 0], vec3()), [])
   const air = useMemo(() => new DynamicLine(ARC_POINTS + 1, { color: text.muted, width: 1, opacity: 0.5, dash: [5, 5] }), [])
   const flag = useRef<THREE.Group>(null)
   const buf = useMemo(() => ({ arc: new Float64Array((ARC_POINTS + 1) * 3), site: vec3() }), [])
@@ -164,11 +171,12 @@ function GroundLayer() {
     air.dispose()
   }, [geom, mat, air])
 
-  useFrame(() => {
+  useFrame((state) => {
     if (!sess || !view.ready) return
     const sim = sess.sim
     const s = sim.state
     const R = sim.radius
+    updateGround(mat, state.gl, s.r, R, sim.env.rotationRate, s.t, sun)
     const a0 = Math.atan2(s.r[1], s.r[0])
     // Wide enough for the view at any turn of the camera; the whole body once it would cover half of it.
     const half = Math.min(Math.PI, (2.2 * view.H * Math.max(1, view.widthPx / view.heightPx)) / R)
