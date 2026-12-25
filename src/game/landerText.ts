@@ -11,7 +11,7 @@ export const LANDER_FAIL_TEXT: Record<LanderFailReason, { title: string; text: s
   },
   'parachute-only': {
     title: 'The parachute was not enough',
-    text: 'The lander rode the parachute to the ground. Terminal speed is v = √(2mg / ρC_dA): Mars air is about 1% of Earth’s, so even a 13 m canopy leaves tens of m/s. The engine must take the last few hundred metres.',
+    text: 'The lander rode the parachute to the ground. Terminal speed is v = √(2mg / ρC_dA): Mars air is about 1/60 of Earth’s, so even a 13 m canopy leaves tens of m/s. The engine must take the last few hundred metres.',
   },
   'late-burn': {
     title: 'Separated too low',

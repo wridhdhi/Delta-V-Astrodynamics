@@ -14,11 +14,13 @@ import { ProgressLine, Sparkline } from './parts'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { keyboard } from '@/input/controller'
+import { ENGINES } from '@/sim/parts'
 import { choiceText } from './landerWords'
 
 const m = (x: number) => (Math.abs(x) < 10_000 ? `${Math.round(x).toLocaleString('en-US')} m` : `${(x / 1000).toFixed(1)} km`)
 const ms = (x: number) => `${Math.abs(x) < 100 ? x.toFixed(1) : Math.round(x).toLocaleString('en-US')} m/s`
 const kg = (x: number) => `${Math.round(x).toLocaleString('en-US')} kg`
+const kN = (n: number) => `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)} kN`
 const pct = (x: number) => `${Math.round(x * 100)}%`
 
 // ---------------------------------------------------------------------------
@@ -34,7 +36,7 @@ export function LanderRows({ hud }: { hud: FlightHud }) {
         <Row label={`Range to ${t?.name ?? 'the orbiter'}`} value={t ? `${m(t.range)} / ≤ ${l.goal.rangeM} m` : '—'}>
           <ProgressLine value={t ? Math.min(1, l.goal.rangeM / Math.max(1, t.range)) : 0} tone={t && t.range <= l.goal.rangeM ? 'emerald' : 'ink'} />
         </Row>
-        <Row label="Relative speed" value={t ? `${t.speed < 10 ? t.speed.toFixed(2) : Math.round(t.speed)} / ≤ ${l.goal.speedMs} m/s` : '—'}>
+        <Row label="Relative speed" value={t ? `${t.speed < 10 ? t.speed.toFixed(2) : Math.round(t.speed).toLocaleString('en-US')} m/s / ≤ ${l.goal.speedMs} m/s` : '—'}>
           <ProgressLine value={t ? Math.min(1, l.goal.speedMs / Math.max(0.01, t.speed)) : 0} tone={t && t.speed <= l.goal.speedMs ? 'emerald' : 'ink'} />
         </Row>
         <Row label={l.phase} value={choiceText(l)}>
@@ -128,11 +130,11 @@ export function LanderTelemetry({ hud }: { hud: FlightHud }) {
           <span className="hud-label">{l.phase}</span>
           <span className="text-muted">{choiceText(l)}</span>
         </div>
-        {air && (
+        {air && l.hover !== null && (
           <div className="flex justify-between">
-            <span>Throttle · hover</span>
+            <span>Engine · hover throttle</span>
             <span>
-              {pct(l.throttle)} · {l.hover !== null ? pct(l.hover) : 'no engine'}
+              {hud.burning ? pct(l.throttle) : 'off'} · {pct(l.hover)}
             </span>
           </div>
         )}
@@ -187,13 +189,10 @@ export function LanderVehicle({ hud }: { hud: FlightHud }) {
       <div className="grid grid-cols-[1fr_88px] items-center gap-x-2.5 gap-y-[9px] text-sm">
         {l.shield !== null && (
           <>
-            <span className={cn(!l.shield && 'text-muted')}>Heat shield</span>
-            <Badge className="justify-self-end" tone={l.shield ? undefined : 'dim'}>
-              {l.shield ? 'On' : 'Dropped'}
-            </Badge>
-            <span className={cn(!l.backshell && 'text-muted')}>Backshell</span>
-            <Badge className="justify-self-end" tone={l.backshell ? undefined : 'dim'}>
-              {l.backshell ? 'On' : 'Separated'}
+            {/* One row for the aeroshell: the craft panel has room for five rows. */}
+            <span className={cn(!l.shield && !l.backshell && 'text-muted')}>Heat shield · backshell</span>
+            <Badge className="justify-self-end" tone={l.shield || l.backshell ? undefined : 'dim'}>
+              {l.shield && l.backshell ? 'Sealed' : l.shield ? 'Shield only' : l.backshell ? 'Shield off' : 'Both gone'}
             </Badge>
           </>
         )}
@@ -212,7 +211,7 @@ export function LanderVehicle({ hud }: { hud: FlightHud }) {
         })}
         {engine && (
           <>
-            <span>{l.goal.type === 'ascent' ? 'Ascent engine · 16 kN' : l.kind === 'heron' ? 'Descent engine · 45 kN' : 'Lander engine · 6.8 kN'}</span>
+            <span>{l.goal.type === 'ascent' ? `Ascent engine · ${kN(ENGINES.ascent.thrustVac)}` : l.kind === 'heron' ? `Descent engine · ${kN(ENGINES.descent.thrustVac)}` : `Lander engine · ${kN(ENGINES.descentSmall.thrustVac)}`}</span>
             <Badge className="justify-self-end" tone={burning ? 'orange' : undefined}>
               {burning ? `${pct(l.throttle)}` : 'Off'}
             </Badge>

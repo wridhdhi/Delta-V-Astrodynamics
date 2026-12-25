@@ -145,7 +145,7 @@ function GroundLayer() {
     g.setIndex(idx)
     return g
   }, [])
-  const mat = useMemo(() => new THREE.MeshBasicMaterial({ color: B.color }), [B.color])
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ color: B.color, side: THREE.DoubleSide }), [B.color])
   const air = useMemo(() => new DynamicLine(ARC_POINTS + 1, { color: text.muted, width: 1, opacity: 0.5, dash: [5, 5] }), [])
   const flag = useRef<THREE.Group>(null)
   const buf = useMemo(() => ({ arc: new Float64Array((ARC_POINTS + 1) * 3), site: vec3() }), [])

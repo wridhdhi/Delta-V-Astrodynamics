@@ -17,6 +17,7 @@ import { useDesign, useDesignDerived, type DesignPart } from '@/store/design'
 import { fmtBurn, fmtKms, fmtTonnes } from '../format'
 import { DOCK, RCS } from '@/sim/rcs'
 import { VoyageStack } from './VoyageStack'
+import { LanderStack } from './LanderDesign'
 
 const BOOSTER_STEPS = [0, 2, 4] as const
 
@@ -26,6 +27,7 @@ export function StackCard() {
   const setBoosters = useDesign((s) => s.setBoosters)
   const idx = BOOSTER_STEPS.indexOf(config.boosterCount)
 
+  if (d.lander) return <LanderStack />
   if (d.voyage) return <VoyageStack />
   if (d.satelliteOnly) return <SatelliteStack />
   if (d.capsule) return <CapsuleStack />

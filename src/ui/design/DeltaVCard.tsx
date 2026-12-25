@@ -4,6 +4,7 @@ import { getLevel, resolveSite } from '@/game/levels'
 import { currentSiteId, useApp } from '@/store/app'
 import { KICK_TOLERANCE, TARGET_MARGIN, useDesignDerived } from '@/store/design'
 import { fmtKms, fmtPct, fmtStars } from '../format'
+import { LanderBudget } from './LanderDesign'
 
 const SEGMENTS = [
   { id: 'boosters', label: 'Boosters', fill: 'bg-emerald' },
@@ -18,6 +19,7 @@ const MIN_LABEL_WIDTH = 0.1
 
 export function DeltaVCard() {
   const d = useDesignDerived()
+  if (d.lander) return <LanderBudget />
   if (d.landing) return <ReturnBudget o={d.landing} stars={d.stars} />
   const need = d.need?.total ?? 0
   // A satellite on its own counts in m/s (its whole budget is under 200); a rocket in km/s.
