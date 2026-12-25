@@ -8,6 +8,9 @@ import type { DeliveryFlight } from './tourDelivery'
 import type { FetchFlight } from './tourFetch'
 import { corridorFor, passFor, stackMass, type AeroFlight, type AeroGoal, type AeroSpec } from './tourAero'
 import { knobValue } from './tourCommon'
+import { planTrack, type FlybyFlight, type TourFlybySpec } from './tourFlyby'
+import { BODIES } from '@/sim/bodies'
+import { len3 } from '@/sim/vec3'
 import { PAYLOADS } from '@/sim/parts'
 
 const FRAME = 1 / 60
@@ -251,5 +254,71 @@ describe('Act XIII · 13.3 Aerocapture', () => {
     expect(s.sim.state.stages.kick.fuel).toBeLessThan(1)
     expect(s.sim.elements().e).toBeGreaterThan(1)
     console.log(`13.3 tug: ${flight(s).burnDv.toFixed(0)} m/s burned, e ${s.sim.elements().e.toFixed(3)} after`)
+  })
+})
+
+describe('Act XIII · 13.4 Grand Tour', () => {
+  const l = getLevel('13.4')
+  const spec = l.tour as TourFlybySpec
+  const flight = (s: FlightSession) => s.field as unknown as FlybyFlight
+  const tug = () => levelConfig(build({ payloadId: 'probe', tug: { fuelFraction: 1 } }), l)
+  const kick = () => levelConfig(build({ payloadId: 'probe', kick: { fuelFraction: 1 } }), l)
+  const RJ = BODIES.jupiter.radius
+
+  it('loads mid-mission on approach to Jupiter, patched conics with Callisto and Ganymede; the design passes each at its planned height', () => {
+    const s = session(l, tug(), { tour: 1 })
+    expect(s.sim.state.body).toBe('jupiter')
+    expect(s.sim.patched?.bodies).toEqual(['jupiter', 'callisto', 'ganymede'])
+    expect(s.sim.fluidMode).toBe('full')
+    expect(len3(s.sim.state.r) / RJ).toBeCloseTo(80, 3)
+    const tr = planTrack(l, spec, true)
+    expect(tr.encounters.map((e) => e.body)).toEqual(['callisto', 'ganymede'])
+    expect(Math.abs(tr.encounters[0]!.rp - (BODIES.callisto.radius + 400e3))).toBeLessThan(1_000)
+    expect(Math.abs(tr.encounters[1]!.rp - (BODIES.ganymede.radius + 400e3))).toBeLessThan(1_000)
+    expect(planTrack(l, spec, false).encounters).toEqual([])
+  })
+
+  it('the tour with the tug: two TCMs, flybys behind Callisto and Ganymede, JOI under the budget (★★★)', () => {
+    const s = session(l, tug(), { tour: 1 })
+    const { r, cards } = fly(s, 12)
+    const f = flight(s)
+    expect(r?.outcome).toBe('success')
+    expect(r?.stars.stars).toBe(3)
+    expect(f.precision().tourDvMs!).toBeLessThan(l.precision.max)
+    expect(f.tcms.map((c) => c.name)).toEqual(['TCM-1', 'TCM-2'])
+    expect(f.flybys.map((x) => x.body)).toEqual(['callisto', 'ganymede'])
+    const plan = planTrack(l, spec, true)
+    f.flybys.forEach((x, i) => {
+      // The turn and the v∞ are the sim's own; both flybys take Jupiter-centric energy away.
+      expect(x.turn).toBeGreaterThan(1 * (Math.PI / 180))
+      expect(Math.abs(x.vInf - plan.encounters[i]!.vInf) / plan.encounters[i]!.vInf).toBeLessThan(0.02)
+      expect(x.dEnergy).toBeLessThan(0)
+      expect(Math.abs(x.rp - f.targets[x.body])).toBeLessThan(100e3)
+    })
+    expect(f.final!.apoRj).toBeGreaterThan(150)
+    expect(cards).toEqual(['departure-cutoff', 'periapsis', 'departure-cutoff', 'periapsis', 'insertion'])
+    console.log(`13.4 tour: TCMs ${f.tcms.map((c) => c.dv.toFixed(1)).join(' + ')} m/s, ${f.flybys.map((x) => `${x.body} ${((x.rp - BODIES[x.body].radius) / 1e3).toFixed(0)} km v∞ ${x.vInf.toFixed(0)} turn ${((x.turn * 180) / Math.PI).toFixed(2)}° ΔE ${(x.dEnergy / 1e6).toFixed(2)} MJ/kg`).join(', ')}, JOI ${f.joiDv.toFixed(0)} m/s, total ${s.sim.state.dvSpent.toFixed(0)} m/s, orbit ${f.final!.periRj.toFixed(2)} × ${f.final!.apoRj.toFixed(0)} R_J`)
+  })
+
+  it('direct: captured, but the engine alone cannot meet the budget (★★ at most)', () => {
+    const s = session(l, tug(), { tour: 0 })
+    const { r } = fly(s, 12)
+    const f = flight(s)
+    expect(r?.outcome).toBe('success')
+    expect(r?.stars.stars).toBe(2)
+    expect(f.flybys).toEqual([])
+    expect(s.sim.state.dvSpent).toBeGreaterThan(l.precision.max)
+    console.log(`13.4 direct: JOI ${f.joiDv.toFixed(0)} m/s, orbit ${f.final!.periRj.toFixed(2)} × ${f.final!.apoRj.toFixed(0)} R_J`)
+  })
+
+  it('the tour on a solid kick motor: no correction burns, the flybys missed (missed-flyby)', () => {
+    const s = session(l, kick(), { tour: 1 })
+    const { r } = fly(s, 12)
+    const f = flight(s)
+    expect(f.solid).toBe(true)
+    expect(r?.outcome).toBe('fail')
+    expect(r?.reason).toBe('missed-flyby')
+    expect(f.tcms.every((c) => !c.flown)).toBe(true)
+    expect(s.sim.state.stages.kick.fuel).toBe(s.sim.spec.kick!.fuelMass)
   })
 })

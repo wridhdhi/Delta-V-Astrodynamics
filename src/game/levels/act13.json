@@ -195,6 +195,81 @@
         "max": 5,
         "label": "apoapsis within 5% of 1,700 km"
       }
+    },
+    {
+      "id": "13.4",
+      "name": "Grand Tour",
+      "brief": "Use flybys of Callisto and Ganymede to brake into Jupiter orbit for less Δv.",
+      "text": "The probe is 80 Jupiter radii out and falling in at v∞ 5.6 km/s. Braking that at perijove on the engine alone (direct) costs about 1.3 km/s. The tour passes behind Callisto and then behind Ganymede on the way in. Each moon's pull turns the path, and seen from Jupiter the probe loses energy, so Jupiter orbit insertion (JOI) at perijove needs about half as much. The approach left the cruise 2 m/s off the tour. Correction burns (TCM-1 at 12 h, TCM-2 after Callisto) aim each flyby to within a few kilometres. Pick the plan in the Design view and the delivery in the builder: a tug relights for every burn, but a solid kick motor fires only once, all of it.",
+      "goal": {
+        "type": "tour",
+        "flybyTolKm": 1000,
+        "withinD": 12
+      },
+      "start": {
+        "type": "orbit",
+        "altitudeKm": 5647868,
+        "inclinationDeg": 0
+      },
+      "tour": {
+        "kind": "tour",
+        "vInfKmS": 5.6,
+        "perijoveRj": 11,
+        "flybys": {
+          "callistoAltKm": 400,
+          "ganymedeAltKm": 400
+        },
+        "design": {
+          "epoch": 994156568.5161704,
+          "alphaDeg": 6.08492606448128
+        },
+        "directShiftD": 3,
+        "navErrorMs": -2,
+        "tcm1D": 0.5,
+        "tcm2H": 3,
+        "targetApoRj": 200,
+        "choice": {
+          "min": 0,
+          "max": 1,
+          "step": 1,
+          "default": 1
+        }
+      },
+      "build": {
+        "payloads": [
+          "probe"
+        ],
+        "deliveries": [
+          "tug",
+          "kick"
+        ],
+        "boosters": []
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.02,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": [
+        "departure-cutoff",
+        "periapsis",
+        "departure-cutoff",
+        "periapsis",
+        "insertion"
+      ],
+      "secondStar": {
+        "metric": "tourDvMs",
+        "max": 1500,
+        "label": "arrival under 1.5 km/s"
+      },
+      "precision": {
+        "metric": "tourDvMs",
+        "max": 900,
+        "label": "arrival under 900 m/s"
+      }
     }
   ]
 }

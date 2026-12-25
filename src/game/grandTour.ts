@@ -15,6 +15,10 @@
  *   shield into orbit, inside a corridor between skip-out and burn-up; a
  *   delivery without a shield must brake on its engine and cannot.
  *
+ * - 13.4 Grand Tour (tourFlyby.ts): Callisto and Ganymede flybys on patched
+ *   conics take energy off the arrival before Jupiter orbit insertion;
+ *   correction burns aim them, which a solid kick motor cannot fly.
+ *
  * Each level reads its knob from the Design view (FieldChoice.tour).
  */
 import type { FieldPreview, FieldSetup } from './fieldFlight'
@@ -22,12 +26,13 @@ import type { VehicleConfig } from '@/sim/vehicle'
 import type { FlightPlanChoice, LevelMeta, Need } from './levels'
 import { deliveryOf } from './buildSpec'
 import { aeroNeed, aeroPreview, aeroSetup, validateAero, type AeroGoal, type AeroSpec } from './tourAero'
+import { flybyNeed, flybyPreview, flybySetup, validateFlyby, type TourFlybyGoal, type TourFlybySpec } from './tourFlyby'
 import { knobValue, type TourKnob } from './tourCommon'
 import { fetchNeed, fetchPreview, fetchSetup, validateFetch, type FetchGoal, type FetchSpec } from './tourFetch'
 import { deliveryNeed, deliveryPreview, deliverySetup, validateDelivery, type DeliverySpec, type SlotsGoal } from './tourDelivery'
 
-export type TourSpec = DeliverySpec | FetchSpec | AeroSpec
-export type TourGoal = SlotsGoal | FetchGoal | AeroGoal
+export type TourSpec = DeliverySpec | FetchSpec | AeroSpec | TourFlybySpec
+export type TourGoal = SlotsGoal | FetchGoal | AeroGoal | TourFlybyGoal
 
 export function validateTour(level: LevelMeta, fail: (why: string) => never): void {
   const s = level.tour
@@ -41,6 +46,8 @@ export function validateTour(level: LevelMeta, fail: (why: string) => never): vo
       return validateFetch(level, s, fail)
     case 'aerocapture':
       return validateAero(level, s, fail)
+    case 'tour':
+      return validateFlyby(level, s, fail)
     default:
       fail(`unknown tour kind ${String((s as { kind?: unknown }).kind)}`)
   }
@@ -56,6 +63,8 @@ export function tourSetup(level: LevelMeta, plan: FlightPlanChoice = {}, config?
       return fetchSetup(level, s, plan)
     case 'aerocapture':
       return aeroSetup(level, s, plan, config)
+    case 'tour':
+      return flybySetup(level, s, plan)
   }
 }
 
@@ -73,6 +82,8 @@ export function tourPreview(level: LevelMeta, plan: FlightPlanChoice = {}, flown
       return fetchPreview(level, s, plan, flown ? deliveryOf(flown) : level.build?.deliveries[0])
     case 'aerocapture':
       return aeroPreview(level, s, plan, flown)
+    case 'tour':
+      return flybyPreview(level, s, plan, flown)
   }
 }
 
@@ -86,6 +97,8 @@ export function tourNeed(level: LevelMeta, plan: FlightPlanChoice = {}): Need | 
       return fetchNeed(level, s)
     case 'aerocapture':
       return aeroNeed(level, s)
+    case 'tour':
+      return flybyNeed(level, s, plan)
   }
 }
 
@@ -101,5 +114,7 @@ export function tourKnob(level: LevelMeta, plan: FlightPlanChoice = {}): { knob:
       return { knob: s.choice, value, label: `PDI ${value} km out`, aria: 'PDI range', right: 'ground range to the site' }
     case 'aerocapture':
       return { knob: s.choice, value, label: `periapsis ${value.toFixed(2)} km`, aria: 'Periapsis aim', right: 'in Titan’s air' }
+    case 'tour':
+      return { knob: s.choice, value, label: value === 1 ? 'Tour: Callisto, then Ganymede' : 'Direct to Jupiter', aria: 'Arrival plan', right: value === 1 ? 'two flybys before JOI' : 'JOI on the engine alone' }
   }
 }
