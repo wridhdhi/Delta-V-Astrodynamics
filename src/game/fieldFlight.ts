@@ -10,6 +10,7 @@
  */
 import type { PilotInput, SimEvent, SimEventType, SimOptions, Simulation } from '@/sim/simulation'
 import type { Vec3 } from '@/sim/vec3'
+import type { VehicleConfig } from '@/sim/vehicle'
 import type { KeplerCard } from './kepler'
 import type { FlightPlanChoice, LevelMeta, Need } from './levels'
 import type { GoalCheck } from './mission'
@@ -256,10 +257,10 @@ export function isFieldLevel(level: Pick<LevelMeta, 'goal'>): boolean {
   return isFieldGoal(level.goal)
 }
 
-export function fieldSetup(level: LevelMeta, plan: FlightPlanChoice = {}): FieldSetup | null {
+export function fieldSetup(level: LevelMeta, plan: FlightPlanChoice = {}, config?: VehicleConfig): FieldSetup | null {
   if (level.threeBody) return threeBodySetup(level, plan)
   if (level.nbody) return nbodySetup(level, plan)
-  if (level.tour) return tourSetup(level, plan)
+  if (level.tour) return tourSetup(level, plan, config)
   return null
 }
 

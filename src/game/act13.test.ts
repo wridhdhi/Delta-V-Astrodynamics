@@ -6,6 +6,8 @@ import { parseBuild } from './save'
 import { FlightSession } from './session'
 import type { DeliveryFlight } from './tourDelivery'
 import type { FetchFlight } from './tourFetch'
+import { corridorFor, passFor, stackMass, type AeroFlight, type AeroGoal, type AeroSpec } from './tourAero'
+import { knobValue } from './tourCommon'
 import { PAYLOADS } from '@/sim/parts'
 
 const FRAME = 1 / 60
@@ -177,5 +179,77 @@ describe('Act XIII · 13.2 Fetch', () => {
     expect(s.sim.state.crashed).toBe(false)
     expect(Math.abs(s.sim.altitude - 20)).toBeLessThan(2)
     console.log(`13.2 tug: rover down at ${f.roverDownT!.toFixed(0)} s, ${s.sim.state.stages.kick.fuel.toFixed(0)} kg left in the tug`)
+  })
+})
+
+describe('Act XIII · 13.3 Aerocapture', () => {
+  const l = getLevel('13.3')
+  const spec = l.tour as AeroSpec
+  const goal = l.goal as AeroGoal
+  const flight = (s: FlightSession) => s.field as unknown as AeroFlight
+  const shell = (payloadId: 'smallsat' | 'probe' = 'smallsat') => levelConfig(build({ payloadId, lander: { kind: 'kite', descentFill: 1, ascentFill: 1 } }), l)
+  const tug = () => levelConfig(build({ payloadId: 'smallsat', tug: { fuelFraction: 1 } }), l)
+  /** The knob setting nearest the aim that leaves the target apoapsis. */
+  const best = (mass: number) => knobValue(spec.choice, corridorFor(spec, 0, goal, mass).targetKm)
+
+  it('loads mid-mission on approach to Titan: the Kite in its shell (lander mode), the corridor from the same force model', () => {
+    const cfg = shell()
+    expect(cfg.lander?.kind).toBe('kite')
+    const s = session(l, cfg)
+    expect(s.sim.state.body).toBe('titan')
+    expect(s.sim.fluidMode).toBe('full')
+    expect(s.sim.state.lander?.shield).toBe(true)
+    expect(s.sim.altitude / 1000).toBeCloseTo(20_000, -1)
+    expect(s.sim.mass()).toBeCloseTo(stackMass(cfg), 6)
+    const c = flight(s).corridor!
+    expect(c.burnKm).toBeLessThan(c.targetKm)
+    expect(c.targetKm).toBeLessThan(c.skipKm)
+    console.log(`13.3 corridor (smallsat, ${s.sim.mass().toFixed(0)} kg): ${c.burnKm.toFixed(2)}–${c.skipKm.toFixed(2)} km, ${goal.targetApoKm} km apoapsis at ${c.targetKm.toFixed(3)} km`)
+  })
+
+  it('the aim for 1,700 km: one pass, the shield under its rating, the periapsis raised out of the air (★★★)', () => {
+    const cfg = shell()
+    const aim = best(stackMass(cfg))
+    const want = passFor(spec, 0, aim, stackMass(cfg), 0.02)
+    const s = session(l, cfg, { tour: aim })
+    const { r, cards } = fly(s, 1)
+    const f = flight(s)
+    expect(r?.outcome).toBe('success')
+    expect(r?.stars.stars).toBe(3)
+    expect(f.precision().apoErrorPct!).toBeLessThan(5)
+    // The planner's pass and the flown one agree.
+    expect(Math.abs(f.exitApoKm! - want.apoKm) / want.apoKm).toBeLessThan(0.01)
+    expect(f.peakFlux).toBeLessThan(goal.fluxWcm2 * 1e4)
+    expect(f.final!.periKm * 1000).toBeGreaterThan(600_000)
+    expect(cards).toEqual(['entry-interface', 'peak-heating', 'shield-sep', 'insertion'])
+    console.log(`13.3 aim ${aim.toFixed(2)} km: apoapsis ${f.exitApoKm!.toFixed(0)} km (planned ${want.apoKm.toFixed(0)}), ${(f.peakFlux / 1e4).toFixed(1)} W/cm², ${(f.heatLoad / 1e6).toFixed(1)} MJ/m², ${f.peakG.toFixed(1)} g, raise ${f.burnDv.toFixed(0)} m/s, final ${f.final!.periKm.toFixed(0)} × ${f.final!.apoKm.toFixed(0)} km`)
+  })
+
+  it('too shallow skips out; too deep burns up', () => {
+    const c = corridorFor(spec, 0, goal, stackMass(shell()))
+    const high = session(l, shell(), { tour: knobValue(spec.choice, c.skipKm + 0.5) })
+    expect(fly(high, 1).r?.reason).toBe('skip-out')
+    const low = session(l, shell(), { tour: knobValue(spec.choice, c.burnKm - 0.3) })
+    expect(fly(low, 1).r?.reason).toBe('burn-up')
+  })
+
+  it('the probe raises β: at the smallsat aim it burns up, and it has no corridor at all', () => {
+    const aim = best(stackMass(shell()))
+    const cfg = shell('probe')
+    const c = corridorFor(spec, 0, goal, stackMass(cfg))
+    expect(c.burnKm).toBeGreaterThan(c.skipKm)
+    const { r } = fly(session(l, cfg, { tour: aim }), 1)
+    expect(r?.outcome).toBe('fail')
+    expect(r?.reason).toBe('burn-up')
+  })
+
+  it('a tug has no shield: braking on its engine falls short of capture (no-capture)', () => {
+    const s = session(l, tug())
+    const { r } = fly(s, 1)
+    expect(r?.outcome).toBe('fail')
+    expect(r?.reason).toBe('no-capture')
+    expect(s.sim.state.stages.kick.fuel).toBeLessThan(1)
+    expect(s.sim.elements().e).toBeGreaterThan(1)
+    console.log(`13.3 tug: ${flight(s).burnDv.toFixed(0)} m/s burned, e ${s.sim.elements().e.toFixed(3)} after`)
   })
 })

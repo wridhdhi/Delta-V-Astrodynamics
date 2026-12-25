@@ -133,6 +133,68 @@
         "max": 0.2,
         "label": "docked under 0.20 m/s"
       }
+    },
+    {
+      "id": "13.3",
+      "name": "Aerocapture",
+      "brief": "Stop at Titan with one pass through its air instead of a capture burn.",
+      "text": "The stack is 20,000 km out and falling toward Titan at 7.5 km/s on a hyperbola. Braking that on an engine takes about 5.7 km/s. Pick the delivery in the builder. The Kite aeroshell can dip once through Titan's nitrogen air on its heat shield, and drag takes the excess away. Too shallow and it leaves still hyperbolic (skip-out). Too deep and the heat flux passes the shield's 94 W/cm² (burn-up). The Design view sets where the periapsis is aimed, and shows the corridor and the apoapsis that aim leaves. Out of the air, the shell drops at apoapsis and the Kite's engine raises the periapsis. A tug has no shield and must brake on its engine alone.",
+      "goal": {
+        "type": "aerocapture",
+        "targetApoKm": 1700,
+        "fluxWcm2": 94,
+        "withinH": 12
+      },
+      "start": {
+        "type": "orbit",
+        "altitudeKm": 20000,
+        "inclinationDeg": 0
+      },
+      "tour": {
+        "kind": "aerocapture",
+        "vInfKmS": 7.5,
+        "choice": {
+          "min": 185,
+          "max": 200,
+          "step": 0.05,
+          "default": 190
+        }
+      },
+      "build": {
+        "payloads": [
+          "smallsat",
+          "probe"
+        ],
+        "deliveries": [
+          "aeroshell",
+          "tug"
+        ],
+        "boosters": []
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.05,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": [
+        "entry-interface",
+        "peak-heating",
+        "shield-sep",
+        "insertion"
+      ],
+      "secondStar": {
+        "metric": "apoErrorPct",
+        "max": 25,
+        "label": "apoapsis within 25% of 1,700 km"
+      },
+      "precision": {
+        "metric": "apoErrorPct",
+        "max": 5,
+        "label": "apoapsis within 5% of 1,700 km"
+      }
     }
   ]
 }

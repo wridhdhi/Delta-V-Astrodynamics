@@ -534,7 +534,7 @@ export class FlightSession {
     this.voyage = voyage
     this.voyageWatch = voyage ? createVoyageWatch() : null
     // Acts IX–X: a three-body or n-body field level starts from its own planned state.
-    const field = fieldSetup(level, opts.plan)
+    const field = fieldSetup(level, opts.plan, this.config)
     this.sim = new Simulation(this.spec, {
       inclinationDeg: inclination,
       padLatitudeDeg: this.site.latitudeDeg,

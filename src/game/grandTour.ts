@@ -11,18 +11,23 @@
  *   the orbiter (Act VII lander + Act V rendezvous); a delivery that cannot
  *   land and lift off again fails for it.
  *
+ * - 13.3 Aerocapture (tourAero.ts): one pass through Titan's air on a heat
+ *   shield into orbit, inside a corridor between skip-out and burn-up; a
+ *   delivery without a shield must brake on its engine and cannot.
+ *
  * Each level reads its knob from the Design view (FieldChoice.tour).
  */
 import type { FieldPreview, FieldSetup } from './fieldFlight'
 import type { VehicleConfig } from '@/sim/vehicle'
 import type { FlightPlanChoice, LevelMeta, Need } from './levels'
 import { deliveryOf } from './buildSpec'
+import { aeroNeed, aeroPreview, aeroSetup, validateAero, type AeroGoal, type AeroSpec } from './tourAero'
 import { knobValue, type TourKnob } from './tourCommon'
 import { fetchNeed, fetchPreview, fetchSetup, validateFetch, type FetchGoal, type FetchSpec } from './tourFetch'
 import { deliveryNeed, deliveryPreview, deliverySetup, validateDelivery, type DeliverySpec, type SlotsGoal } from './tourDelivery'
 
-export type TourSpec = DeliverySpec | FetchSpec
-export type TourGoal = SlotsGoal | FetchGoal
+export type TourSpec = DeliverySpec | FetchSpec | AeroSpec
+export type TourGoal = SlotsGoal | FetchGoal | AeroGoal
 
 export function validateTour(level: LevelMeta, fail: (why: string) => never): void {
   const s = level.tour
@@ -34,12 +39,14 @@ export function validateTour(level: LevelMeta, fail: (why: string) => never): vo
       return validateDelivery(level, s, fail)
     case 'fetch':
       return validateFetch(level, s, fail)
+    case 'aerocapture':
+      return validateAero(level, s, fail)
     default:
       fail(`unknown tour kind ${String((s as { kind?: unknown }).kind)}`)
   }
 }
 
-export function tourSetup(level: LevelMeta, plan: FlightPlanChoice = {}): FieldSetup | null {
+export function tourSetup(level: LevelMeta, plan: FlightPlanChoice = {}, config?: VehicleConfig): FieldSetup | null {
   const s = level.tour
   if (!s) return null
   switch (s.kind) {
@@ -47,6 +54,8 @@ export function tourSetup(level: LevelMeta, plan: FlightPlanChoice = {}): FieldS
       return deliverySetup(level, s, plan)
     case 'fetch':
       return fetchSetup(level, s, plan)
+    case 'aerocapture':
+      return aeroSetup(level, s, plan, config)
   }
 }
 
@@ -62,6 +71,8 @@ export function tourPreview(level: LevelMeta, plan: FlightPlanChoice = {}, flown
       return deliveryPreview(level, s, plan, flown?.dispenser?.count)
     case 'fetch':
       return fetchPreview(level, s, plan, flown ? deliveryOf(flown) : level.build?.deliveries[0])
+    case 'aerocapture':
+      return aeroPreview(level, s, plan, flown)
   }
 }
 
@@ -73,6 +84,8 @@ export function tourNeed(level: LevelMeta, plan: FlightPlanChoice = {}): Need | 
       return deliveryNeed(level, s, plan)
     case 'fetch':
       return fetchNeed(level, s)
+    case 'aerocapture':
+      return aeroNeed(level, s)
   }
 }
 
@@ -86,5 +99,7 @@ export function tourKnob(level: LevelMeta, plan: FlightPlanChoice = {}): { knob:
       return { knob: s.choice, value, label: `${value} revolutions per slot`, aria: 'Revolutions per slot', right: 'on the phasing orbit' }
     case 'fetch':
       return { knob: s.choice, value, label: `PDI ${value} km out`, aria: 'PDI range', right: 'ground range to the site' }
+    case 'aerocapture':
+      return { knob: s.choice, value, label: `periapsis ${value.toFixed(2)} km`, aria: 'Periapsis aim', right: 'in Titan’s air' }
   }
 }
