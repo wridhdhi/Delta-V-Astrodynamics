@@ -11,6 +11,8 @@ import { fmtRel } from './rendezvousFormat'
 
 /** Positioned by the scene each frame (translate3d from the top-left corner). */
 const anchor = 'invisible absolute left-0 top-0 will-change-transform'
+/** One astronomical unit, m (IAU 2012). */
+const AU_M = 1.495978707e11
 const apsisText = 'absolute left-3 top-[-22px] whitespace-nowrap text-xs font-medium group-data-[compact=true]:hidden'
 
 /** Orbit labels, Ap/Pe markers and the rocket pill, drawn over the canvas and under the cards. */
@@ -101,15 +103,21 @@ export function SceneLabels({ hud }: { hud: FlightHud }) {
         />
       </div>
       <div ref={labelRef('rocket')} className={anchor}>
-        <Badge tone="outline">
-          {hud.landing ? 'Stage 1' : vehicleName} · {hud.landing && hud.alt < 10_000 ? `${Math.round(Math.max(0, hud.alt)).toLocaleString('en-US')} m` : `${fmtKm(Math.max(0, hud.alt))} km`}
-          {orbitZoom && (
-            <span className="font-normal text-muted">
-              {' '}
-              · {fmtLat(hud.subLatDeg)} {fmtLon(hud.subLonDeg)}
-            </span>
-          )}
-        </Badge>
+        {hud.voyage || hud.field || hud.lander ? (
+          <Badge tone="outline">
+            {vehicleName} · {awayText(hud)}
+          </Badge>
+        ) : (
+          <Badge tone="outline">
+            {hud.landing ? 'Stage 1' : vehicleName} · {hud.landing && hud.alt < 10_000 ? `${Math.round(Math.max(0, hud.alt)).toLocaleString('en-US')} m` : `${fmtKm(Math.max(0, hud.alt))} km`}
+            {orbitZoom && (
+              <span className="font-normal text-muted">
+                {' '}
+                · {fmtLat(hud.subLatDeg)} {fmtLon(hud.subLonDeg)}
+              </span>
+            )}
+          </Badge>
+        )}
       </div>
       {/* Attitude readout, keyed to the ring colours: pitch, yaw, roll, and the nose's compass heading. */}
       <div ref={labelRef('attitude')} className={anchor}>
@@ -147,6 +155,21 @@ export function SceneLabels({ hud }: { hud: FlightHud }) {
   )
 }
 
+/** A distance from the sim: m and km close in, thousands of km, then AU. */
+function fmtAway(m: number): string {
+  const a = Math.abs(m)
+  if (a < 10_000) return `${Math.round(m).toLocaleString('en-US')} m`
+  if (a < 1e9) return `${fmtKm(m)} km`
+  return `${(m / AU_M).toFixed(3)} AU`
+}
+
+/** The craft pill away from the Earth Launch view: how far from what (Acts VI–X). */
+function awayText(hud: FlightHud): string {
+  if (hud.field) return `${fmtAway(hud.field.distance.m)} ${hud.field.distance.label.toLowerCase()}`
+  if (hud.voyage) return `${fmtAway(Math.max(0, hud.alt))} above ${hud.voyage.bodyName}`
+  return fmtAway(Math.max(0, hud.alt))
+}
+
 function fmtMetres(m: number): string {
   return m >= 1000 ? `${(m / 1000).toLocaleString('en-US')} km` : `${m} m`
 }
@@ -182,5 +205,7 @@ function pipCaption(hud: FlightHud): string {
   if (hud.stages.s1.status !== 'separated') return `Stage 1 · fuel ${pct(hud.stages.s1.fuel)}`
   if (hud.stages.s2.status === 'separated' && hud.stages.kick.present && hud.stages.kick.status !== 'separated') return `Kick motor · ${pct(hud.stages.kick.fuel)}`
   if (hud.stages.s2.status === 'separated' && hud.stages.sat.present) return `${hud.payload.name} · hydrazine ${pct(hud.stages.sat.fuel)}`
+  // Stage 2 gone and nothing with fuel left: the payload flies alone.
+  if (hud.stages.s2.status === 'separated') return `${hud.payload.name} · coasting`
   return `Stage 2 · fuel ${pct(hud.stages.s2.fuel)}`
 }

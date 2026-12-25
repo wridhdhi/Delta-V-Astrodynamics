@@ -7,44 +7,105 @@
  * constant, the reference halo, the path flown and an arrow to the Sun. The
  * rotating frame is display only: the sim integrates the inertial state.
  * Act X is drawn in the barycentric inertial frame (units of the binary's
- * semi-major axis a_b): the stars
- * (and the planet), the critical-radius ring, the chosen orbit and the path.
+ * semi-major axis a_b): the stars (and the planet), the critical-radius
+ * ring, the chosen orbit and the path.
+ *
+ * Bodies are ray-cast globes at true scale (Globe), never smaller than a few
+ * pixels: the Earth in its Acts I–V look, the Moon and planets in their
+ * colours, stars as glowing discs. The craft is the vehicle model with its
+ * attitude rings (CraftOverlay). Zoom runs on five stops per level: Pad the
+ * craft close up, Ascent and Orbit framed on the Earth as the Earth view
+ * frames it (Act X: the binary), System the whole system, Deep beyond. A
+ * level that starts in a low orbit opens at Orbit, one on a halo framed on
+ * the halo, the rest at System.
  *
  * Every shape comes from FieldFlight.scene() (game/threeBody.ts,
- * game/nbodyLevel.ts). About 15 draw calls.
+ * game/nbodyLevel.ts). About 15 draw calls plus the vehicle model.
  */
 import { useEffect, useMemo, useRef } from 'react'
 import { Html, OrthographicCamera } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { FieldScene as FieldSceneData } from '@/game/fieldFlight'
+import type { FlightSession } from '@/game/session'
 import { keyboard } from '@/input/controller'
 import { DEG } from '@/sim/constants'
-import { useFlight, ZOOM_MAX } from '@/store/flight'
+import { propagateConic } from '@/sim/conics'
+import { EARTH_MOON } from '@/sim/cr3bp'
+import type { Vec3 } from '@/sim/vec3'
+import { useFlight } from '@/store/flight'
 import { accent, text } from '@/styles/tokens'
+import { CraftOverlay } from './CraftOverlay'
+import { setCraftView } from './craftView'
 import { DynamicLine } from './DynamicLine'
 import { cameras, lightFromCamera } from './frames'
+import { Globe, type GlobeKind } from './Globe'
 import { FlightDriver } from './LaunchRig'
 import { Sky } from './Sky'
-import { PRIORITY_CAMERA, smoothstep, USER_EL_MAX, view } from './view'
+import { BodyName } from './VoyageScene'
+import { PRIORITY_CAMERA, smoothstep, spinToDisplay, STOP_HALF_HEIGHT, USER_EL_MAX, view } from './view'
+import { stopHalfHeight, stopZoom, type Stops } from './zoomStops'
 
 const TRAIL_CAP = 8192
 const GUIDE_CAP = 1024
-const BODY_MIN_PX = 4
-const MARKER_PX = 5
+const CONIC_POINTS = 256
+/** The conic about the Earth is drawn while its apoapsis is within this share of the Earth–Moon distance. */
+const CONIC_REACH = 0.6
 const POINT_PX = 3
 const KEY_ROTATE_RATE = 60 * DEG
+/** The focus sits this far above the screen centre: the dock covers the bottom. */
+const FOCUS_LIFT_PX = 48
+/** A body bigger than this (m) is drawn as a star. */
+const STAR_RADIUS_M = 1.2e8
+/** The Earth–Moon rotating frame turns at the Moon's mean motion, rad/s. */
+const ROTATING_RATE = 1 / EARTH_MOON.timeS
 
 /** The scene of the frame: one snapshot per frame, shared by the layers. */
 const frame: { data: FieldSceneData | null; centre: [number, number, number] } = { data: null, centre: [0, 0, 0] }
+/** The point the view centres on before it moves toward the craft. */
+const base: Vec3 = [0, 0, 0]
 
-/** Half view height (scene units) at zoom z: a close look to the whole system. */
-function halfHeight(d: FieldSceneData, z: number): number {
-  const rotating = d.frame === 'rotating'
-  const lo = rotating ? 0.02 : 0.05
-  const hi = rotating ? 5 : 40
-  const f = Math.min(1, Math.max(0, z / ZOOM_MAX))
-  return Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * f)
+/** A level's zoom stops (scene units), from its opening scene. */
+function fieldStops(d: FieldSceneData): Stops {
+  const pad = Math.max(2000 / d.unitM, 1e-6)
+  if (d.frame === 'rotating') {
+    // Orbit frames the Earth as the Earth view does (2.04 radii); System holds L1–L5.
+    const re = d.bodies[0]?.radius ?? 0.0166
+    const orbit = (STOP_HALF_HEIGHT[2] / 6_378_137) * re
+    return [pad, (STOP_HALF_HEIGHT[1] / STOP_HALF_HEIGHT[2]) * orbit, orbit, 1.35, 5]
+  }
+  // Act X: System holds the craft, the guides and every body; Orbit the binary itself.
+  let ext = Math.hypot(d.craft[0], d.craft[1], d.craft[2])
+  for (const b of d.bodies) ext = Math.max(ext, Math.hypot(b.p[0], b.p[1], b.p[2]) + b.radius)
+  for (const g of d.guides) for (let i = 0; i + 2 < g.points.length; i += 3) ext = Math.max(ext, Math.hypot(g.points[i]!, g.points[i + 1]!, g.points[i + 2]!))
+  const system = 1.25 * ext
+  const orbit = Math.min(0.8, system / 3)
+  return [pad, Math.sqrt(pad * orbit), orbit, system, 4 * system]
+}
+
+/** The opening zoom: Orbit from a low orbit, the halo framed on a halo, else System. */
+function fieldStartZoom(d: FieldSceneData, stops: Stops): number {
+  const e = d.bodies[0]
+  if (d.frame === 'rotating' && e) {
+    const r = Math.hypot(d.craft[0] - e.p[0], d.craft[1] - e.p[1], d.craft[2] - e.p[2])
+    if (r < 3 * e.radius) return 2
+    const halo = d.guides.find((g) => g.closed)
+    if (halo) {
+      let far = 0
+      for (let i = 0; i + 2 < halo.points.length; i += 3)
+        far = Math.max(far, Math.hypot(halo.points[i]! - d.craft[0], halo.points[i + 1]! - d.craft[1], halo.points[i + 2]! - d.craft[2]))
+      // The craft sits on the halo's edge and the cards and dock cover part of the screen: twice its reach.
+      if (far > 0) return stopZoom(stops, 2 * far)
+    }
+  }
+  return 3
+}
+
+/** How a body is drawn. */
+function kindOf(d: FieldSceneData, k: number): GlobeKind {
+  const b = d.bodies[k]!
+  if (d.frame === 'rotating') return b.name === 'Earth' ? 'earth' : 'body'
+  return b.radius * d.unitM > STAR_RADIUS_M ? 'star' : 'body'
 }
 
 export function FieldScene() {
@@ -56,8 +117,18 @@ export function FieldScene() {
       <BodiesLayer />
       <LinesLayer />
       <CraftLayer />
+      <CraftOverlay />
     </>
   )
+}
+
+/** The craft's frame turn: rotating display = Rz(spin) · inertial (Earth-centred) / unit + the Earth's place. */
+function frameSpin(sess: FlightSession, d: FieldSceneData): number {
+  if (d.frame !== 'rotating') return 0
+  const e = d.bodies[0]
+  const r = sess.sim.state.r
+  if (!e || Math.hypot(r[0], r[1]) < 1) return view.spin
+  return Math.atan2(d.craft[1] - e.p[1], d.craft[0] - e.p[0]) - Math.atan2(r[1], r[0])
 }
 
 /** Camera: looks down the frame's z axis (turned by the user's drag), centred on the system or the craft. */
@@ -66,19 +137,29 @@ function FieldRig() {
   const light = useRef<THREE.DirectionalLight>(null)
   const q = useMemo(() => new THREE.Quaternion(), [])
   const m4 = useMemo(() => new THREE.Matrix4(), [])
+  const sess = useFlight((st) => st.session)
+  const stops = useMemo<Stops | null>(() => (sess?.field ? fieldStops(sess.field.scene()) : null), [sess])
+
+  // Open framed on the action: the low orbit, the halo, or the whole system.
+  useEffect(() => {
+    if (!sess?.field || !stops) return
+    const z = fieldStartZoom(sess.field.scene(), stops)
+    view.z = z
+    useFlight.setState({ zoomTarget: z })
+  }, [sess, stops])
 
   useFrame((state, delta) => {
     const st = useFlight.getState()
     const sess = st.session
     const c = cam.current
-    if (!sess?.field || !c) return
+    if (!sess?.field || !c || !stops) return
     const d = sess.field.scene()
     frame.data = d
     const { width, height } = state.size
     view.z += (st.zoomTarget - view.z) * (1 - Math.exp(-delta * 7))
     if (Math.abs(st.zoomTarget - view.z) < 1e-4) view.z = st.zoomTarget
     view.k = 1
-    view.H = halfHeight(d, view.z)
+    view.H = stopHalfHeight(stops, view.z)
     view.widthPx = width
     view.heightPx = height
     view.mPerPx = (2 * view.H) / height
@@ -103,15 +184,37 @@ function FieldRig() {
       view.up[i] = u[i]!
       view.back[i] = b[i]!
     }
-    // Centred on the barycentre while the craft is well inside the view; on the craft once it would leave it
-    // (Act X: the stars stay in view as long as the craft does).
+    // The body nearest the craft can hide it; the rotating frame turns the sim's directions.
     const p = d.craft
-    const [c0, c1] = d.frame === 'rotating' ? [0.35, 0.75] : [0.7, 0.95]
-    const near = smoothstep(c0 * view.H, c1 * view.H, Math.hypot(p[0], p[1], p[2]))
+    let best = Infinity
+    for (const body of d.bodies) {
+      const dist = Math.hypot(p[0] - body.p[0], p[1] - body.p[1], p[2] - body.p[2]) - body.radius
+      if (dist < best) {
+        best = dist
+        view.body.c[0] = body.p[0]
+        view.body.c[1] = body.p[1]
+        view.body.c[2] = body.p[2]
+        view.body.R = body.radius
+      }
+    }
+    // Centred on the barycentre, or on the body under the craft once that body is big in the view (a low
+    // orbit); half way to the craft a little farther out, on the craft once it is far away. Lifted above the dock.
+    const onBody = smoothstep(0.03 * view.H, 0.08 * view.H, view.body.R)
+    let dist = 0
     for (let i = 0; i < 3; i++) {
-      frame.centre[i] = p[i]! * near
+      base[i] = view.body.c[i]! * onBody
+      dist += (p[i]! - base[i]!) ** 2
+    }
+    dist = Math.sqrt(dist)
+    const w = 0.5 * smoothstep(0.6 * view.H, 1.0 * view.H, dist) + 0.5 * smoothstep(1.6 * view.H, 2.6 * view.H, dist)
+    const lift = FOCUS_LIFT_PX * view.mPerPx
+    for (let i = 0; i < 3; i++) {
+      frame.centre[i] = base[i]! + (p[i]! - base[i]!) * w - u[i]! * lift
       view.anchor[i] = frame.centre[i]!
     }
+    view.spin = frameSpin(sess, d)
+    view.spinRate = d.frame === 'rotating' ? ROTATING_RATE : 0
+    setCraftView(sess, p, d.unitM)
     view.ready = true
 
     m4.makeBasis(new THREE.Vector3(...r), new THREE.Vector3(...u), new THREE.Vector3(...b))
@@ -141,35 +244,58 @@ function FieldRig() {
   )
 }
 
-/** The bodies (spheres at least a few pixels across) and the labelled points. */
+/** The bodies (globes at least a few pixels across, with their names) and the labelled points. */
 function BodiesLayer() {
   const sess = useFlight((st) => st.session)
-  const { bodies, points } = useMemo(() => {
+  const { data, points } = useMemo(() => {
     const d = sess?.field ? sess.field.scene() : null
-    return { bodies: d?.bodies ?? [], points: d?.points ?? [] }
+    return { data: d, points: d?.points ?? [] }
   }, [sess])
-  const meshes = useRef<(THREE.Mesh | null)[]>([])
+  const globes = useMemo(() => (data ? data.bodies.map((b, k) => new Globe({ kind: kindOf(data, k), color: b.color })) : []), [data])
+  const labels = useRef<(THREE.Group | null)[]>([])
   const pts = useRef<(THREE.Group | null)[]>([])
-  const sphere = useMemo(() => new THREE.SphereGeometry(1, 40, 20), [])
   const cross = useMemo(() => new THREE.OctahedronGeometry(1, 0), [])
-  const mats = useMemo(() => bodies.map((b) => new THREE.MeshLambertMaterial({ color: b.color })), [bodies])
   const ptMat = useMemo(() => new THREE.MeshBasicMaterial({ color: text.muted }), [])
-  useEffect(() => () => {
-    sphere.dispose()
-    cross.dispose()
-    ptMat.dispose()
-    mats.forEach((m) => m.dispose())
-  }, [sphere, cross, ptMat, mats])
+  const buf = useMemo(() => ({ c: [0, 0, 0] as Vec3, L: [0, 0, 0] as Vec3 }), [])
+  useEffect(
+    () => () => {
+      cross.dispose()
+      ptMat.dispose()
+      globes.forEach((g) => g.dispose())
+    },
+    [cross, ptMat, globes],
+  )
 
-  useFrame(() => {
+  useFrame((state) => {
     const d = frame.data
     if (!d || !view.ready) return
     const c = frame.centre
+    // The light: the Sun's direction where the level has it (9.3), the brightest star (Act X), else the screen's upper left.
+    let star = -1
+    if (d.frame === 'inertial') d.bodies.forEach((b, k) => (star < 0 || b.radius > d.bodies[star]!.radius ? (star = k) : 0))
     d.bodies.forEach((b, k) => {
-      const m = meshes.current[k]
-      if (!m) return
-      m.position.set(b.p[0] - c[0], b.p[1] - c[1], b.p[2] - c[2])
-      m.scale.setScalar(Math.max(b.radius, BODY_MIN_PX * view.mPerPx))
+      const g = globes[k]
+      if (!g) return
+      for (let j = 0; j < 3; j++) buf.c[j] = b.p[j]! - c[j]!
+      let light: Vec3 | null = null
+      if (d.arrow) {
+        for (let j = 0; j < 3; j++) buf.L[j] = d.arrow[j]! + 0.5 * view.back[j]!
+        light = buf.L
+      } else if (star >= 0 && star !== k && g.look.kind !== 'star') {
+        const s = d.bodies[star]!
+        for (let j = 0; j < 3; j++) buf.L[j] = s.p[j]! - b.p[j]!
+        const n = Math.hypot(buf.L[0], buf.L[1], buf.L[2]) || 1
+        for (let j = 0; j < 3; j++) buf.L[j] = buf.L[j]! / n + 0.5 * view.back[j]!
+        light = buf.L
+      }
+      g.update({ c: buf.c, R: b.radius, unitM: d.unitM, light, spin: 0 }, state.camera, state.size.width, state.size.height)
+      const lbl = labels.current[k]
+      if (lbl) {
+        // Above and to the right of the limb, clear of a neighbour beside it (the binary).
+        const off = 0.72 * g.drawnR + 3 * view.mPerPx
+        for (let j = 0; j < 3; j++) buf.c[j] = buf.c[j]! + (view.right[j]! + view.up[j]!) * off
+        lbl.position.set(buf.c[0], buf.c[1], buf.c[2])
+      }
     })
     d.points.forEach((p, k) => {
       const g = pts.current[k]
@@ -181,19 +307,18 @@ function BodiesLayer() {
 
   return (
     <>
-      {bodies.map((b, k) => (
-        <mesh
-          key={b.name}
-          ref={(m) => {
-            meshes.current[k] = m
+      {globes.map((g, k) => (
+        <primitive key={`globe-${k}`} object={g.mesh} />
+      ))}
+      {(data?.bodies ?? []).map((b, k) => (
+        <group
+          key={`label-${b.name}`}
+          ref={(gr) => {
+            labels.current[k] = gr
           }}
-          geometry={sphere}
-          material={mats[k]}
         >
-          <Html zIndexRange={[4, 0]} style={{ pointerEvents: 'none' }} center={false}>
-            <span className="select-none whitespace-nowrap pl-2 font-sans text-[11px] text-muted">{b.name}</span>
-          </Html>
-        </mesh>
+          <BodyName name={b.name} />
+        </group>
       ))}
       {points.map((p, k) => (
         <group
@@ -223,12 +348,15 @@ function LinesLayer() {
   const sess = useFlight((st) => st.session)
   const hasSun = useMemo(() => Boolean(sess?.field?.scene().arrow), [sess])
   const state = useMemo(() => ({ version: -1, buf: new Float64Array((GUIDE_CAP + 1) * 3), a: new Float64Array(6) }), [])
-  useEffect(() => () => {
-    zvcGeo.dispose()
-    zvcMat.dispose()
-    guides.forEach((g) => g.dispose())
-    arrow.dispose()
-  }, [zvcGeo, zvcMat, guides, arrow])
+  useEffect(
+    () => () => {
+      zvcGeo.dispose()
+      zvcMat.dispose()
+      guides.forEach((g) => g.dispose())
+      arrow.dispose()
+    },
+    [zvcGeo, zvcMat, guides, arrow],
+  )
 
   useFrame(() => {
     const d = frame.data
@@ -302,67 +430,58 @@ function LinesLayer() {
   )
 }
 
-/** The path flown, the craft marker and (on the fusion levels) the drive: a cheap cone-and-ring glyph with its plume. */
+/**
+ * The path flown, ending at the craft, and (Act IX, on an orbit about the
+ * Earth) the conic it is on now, drawn in the rotating frame as it stands
+ * this moment. The craft itself is drawn in the overlay pass.
+ */
 function CraftLayer() {
-  const sess = useFlight((st) => st.session)
-  const fusion = sess?.spec.kick?.engine.id === 'fusion'
   const trail = useMemo(() => new DynamicLine(TRAIL_CAP, { color: accent.orange, width: 2 }), [])
-  const marker = useRef<THREE.Group>(null)
-  const plume = useRef<THREE.Mesh>(null)
+  const conic = useMemo(() => new DynamicLine(CONIC_POINTS + 1, { color: accent.blue, width: 1.5, dash: [6, 4] }), [])
   const buf = useMemo(() => new Float64Array(TRAIL_CAP * 3), [])
-  useEffect(() => () => trail.dispose(), [trail])
+  const cb = useMemo(() => ({ w: new Float64Array((CONIC_POINTS + 1) * 3), p: [0, 0, 0] as Vec3, v: [0, 0, 0] as Vec3 }), [])
+  useEffect(
+    () => () => {
+      trail.dispose()
+      conic.dispose()
+    },
+    [trail, conic],
+  )
 
   useFrame(() => {
     const d = frame.data
+    const sess = useFlight.getState().session
     if (!d || !view.ready || !sess) return
     const c = frame.centre
+    // The osculating conic about the Earth (the sim's frame in Act IX), while it stays well inside the Moon's distance.
+    const e = d.bodies[0]
+    const sim = sess.sim
+    const s = sim.state
+    const el = d.frame === 'rotating' && e && !s.landed && !s.crashed ? sim.elements() : null
+    if (el && e && el.e < 1 && el.ra < CONIC_REACH * d.unitM) {
+      const T = 2 * Math.PI * Math.sqrt(Math.pow(el.a, 3) / sim.env.mu)
+      let n = 0
+      for (let i = 0; i <= CONIC_POINTS; i++) {
+        if (!propagateConic(s.r, s.v, (T * i) / CONIC_POINTS, sim.env.mu, cb.p, cb.v)) break
+        spinToDisplay(cb.p, cb.p)
+        for (let j = 0; j < 3; j++) cb.w[3 * n + j] = cb.p[j]! / d.unitM + e.p[j]! - c[j]!
+        n++
+      }
+      if (n > 1) conic.set(cb.w, n, view.mPerPx, view.widthPx, view.heightPx)
+      else conic.hide()
+    } else conic.hide()
     const t = d.trail
     const n = Math.min(TRAIL_CAP - 1, t.length / 3)
     const off = t.length / 3 - n
     for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) buf[3 * i + j] = t[3 * (off + i) + j]! - c[j]!
     for (let j = 0; j < 3; j++) buf[3 * n + j] = d.craft[j]! - c[j]!
     trail.set(buf, n + 1, view.mPerPx, view.widthPx, view.heightPx)
-    const g = marker.current
-    if (g) {
-      g.position.set(d.craft[0] - c[0], d.craft[1] - c[1], d.craft[2] - c[2])
-      g.scale.setScalar(MARKER_PX * view.mPerPx)
-      // The drive points along the velocity in the frame: the last trail segment.
-      if (n >= 2) {
-        const dx = d.craft[0] - t[3 * (off + n - 2)]!, dy = d.craft[1] - t[3 * (off + n - 2) + 1]!
-        if (dx !== 0 || dy !== 0) g.rotation.set(0, 0, Math.atan2(dy, dx) - Math.PI / 2)
-      }
-    }
-    const p = plume.current
-    if (p) p.visible = sess.sim.isBurning('kick')
   })
 
   return (
     <>
+      <primitive object={conic.line} />
       <primitive object={trail.line} />
-      <group ref={marker}>
-        {fusion ? (
-          <>
-            {/* Fusion drive (fiction): a cone for the ship, a ring for the magnetic nozzle, a plume when lit. */}
-            <mesh>
-              <coneGeometry args={[0.7, 2.2, 12]} />
-              <meshBasicMaterial color={accent.orange} />
-            </mesh>
-            <mesh position={[0, -1.2, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[0.8, 0.18, 6, 16]} />
-              <meshBasicMaterial color={accent.blue} />
-            </mesh>
-            <mesh ref={plume} position={[0, -2.6, 0]} visible={false}>
-              <coneGeometry args={[0.55, 2.4, 10, 1, true]} />
-              <meshBasicMaterial color="#A855F7" transparent opacity={0.6} />
-            </mesh>
-          </>
-        ) : (
-          <mesh>
-            <sphereGeometry args={[1, 16, 8]} />
-            <meshBasicMaterial color={accent.orange} />
-          </mesh>
-        )}
-      </group>
     </>
   )
 }

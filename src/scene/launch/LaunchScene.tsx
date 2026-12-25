@@ -12,7 +12,7 @@ import { DebrisField } from './Debris'
 import { GroundCues } from './GroundCues'
 import { Explosions } from './Explosions'
 import { placeLabel } from './labels'
-import { copyMainCamera, lightFromCamera } from './frames'
+import { OverlayLights } from './CraftOverlay'
 import { CameraRig, FlightDriver } from './LaunchRig'
 import { Planet } from './Planet'
 import { RendezvousLines, TargetStation } from './Rendezvous'
@@ -132,23 +132,6 @@ function useDragRotate() {
       el.removeEventListener('dblclick', resetCameraRotation)
     }
   }, [el])
-}
-
-/** The overlay pass draws from the main camera's viewpoint, with the same camera-relative light. */
-function OverlayLights() {
-  const light = useRef<THREE.DirectionalLight>(null)
-  const cam = useRef<THREE.OrthographicCamera>(null)
-  useFrame(() => {
-    if (cam.current) copyMainCamera(cam.current)
-    if (light.current && view.ready) lightFromCamera(light.current)
-  })
-  return (
-    <>
-      <OrthographicCamera ref={cam} makeDefault manual />
-      <hemisphereLight args={['#FFFFFF', '#D9DCE1', 1.1]} />
-      <directionalLight ref={light} intensity={1.7} />
-    </>
-  )
 }
 
 function FlyingRocket() {

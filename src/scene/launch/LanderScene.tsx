@@ -32,6 +32,7 @@ import { DynamicLine } from './DynamicLine'
 import { cameras, lightFromCamera } from './frames'
 import { FlightDriver } from './LaunchRig'
 import { Sky } from './Sky'
+import { CraftOverlay } from './CraftOverlay'
 import { PRIORITY_CAMERA, view } from './view'
 
 const ARC_POINTS = 160
@@ -62,6 +63,7 @@ export function LanderScene() {
       <PathLayer />
       <TargetLayer />
       <Craft />
+      <CraftOverlay model={false} pill={false} />
     </>
   )
 }
@@ -104,6 +106,13 @@ function LanderRig() {
       // The craft sits a quarter of the half height above the centre.
       view.anchor[i] = r[i]! - u[i]! * 0.25 * view.H
     }
+    // The body under the craft hides it; the frame is the sim's own.
+    view.body.c[0] = 0
+    view.body.c[1] = 0
+    view.body.c[2] = 0
+    view.body.R = sim.radius
+    view.spin = 0
+    view.spinRate = 0
     view.ready = true
     m4.makeBasis(new THREE.Vector3(...rt), new THREE.Vector3(...u), new THREE.Vector3(...b))
     q.setFromRotationMatrix(m4)
@@ -370,6 +379,16 @@ function Craft() {
     o.quaternion.setFromUnitVectors(tmp.y, tmp.a)
     const k = Math.max(1, (CRAFT_MIN_PX * view.mPerPx) / g.height)
     o.scale.setScalar(k)
+    // The attitude rings (CraftOverlay) wrap the craft as drawn: its centre, axis and attitude.
+    view.stackLength = g.height
+    view.sDisp = k
+    view.magnify = k
+    for (let i = 0; i < 3; i++) {
+      view.nozzle[i] = s.r[i]!
+      view.axis[i] = tmp.ax[i]!
+      view.centre[i] = s.r[i]! + tmp.ax[i]! * 0.5 * g.height * k
+    }
+    for (let i = 0; i < 4; i++) view.rocketQuat[i] = s.q[i]!
     const ascentOnly = !s.stages.kick.attached && kind === 'heron'
     const shellOn = l.shield || l.backshell
     if (refs.descent.current) {

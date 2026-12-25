@@ -27,6 +27,12 @@ export type LabelId =
 /** Graticule labels: the two major parallels and two major meridians nearest the vehicle. */
 export const GRID_LABELS = ['lat0', 'lat1', 'lon0', 'lon1'] as const
 
+/** A label's drawn width, px: its first child's (0 when it is not mounted). */
+export function labelWidth(id: LabelId): number {
+  const el = els[id]?.firstElementChild
+  return el instanceof HTMLElement ? el.offsetWidth : 0
+}
+
 /** Set a label's text (only touches the DOM when it changes). */
 export function setLabelText(id: LabelId, text: string) {
   const el = els[id]
