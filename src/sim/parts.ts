@@ -3,7 +3,7 @@
  * liftoff 246 t, TWR 1.38 and ≈ 10.0 km/s (see vehicle.test.ts).
  */
 
-export type EngineId = 'solid' | 'akm' | 'retro' | 'hydrazine' | 'kerolox' | 'keroloxVac' | 'hydrolox' | 'nuclear' | 'ion' | 'fusion'
+export type EngineId = 'solid' | 'akm' | 'retro' | 'hydrazine' | 'kerolox' | 'keroloxVac' | 'hydrolox' | 'nuclear' | 'ion' | 'fusion' | 'descent' | 'descentSmall' | 'ascent'
 
 export interface EngineSpec {
   id: EngineId
@@ -17,7 +17,7 @@ export interface EngineSpec {
   mass: number
   solid: boolean
   /** Act in which the engine unlocks. Act I engines start unlocked. */
-  unlockAct: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'X'
+  unlockAct: 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'X'
   note?: string
 }
 
@@ -62,12 +62,26 @@ export const ENGINES: Record<EngineId, EngineSpec> = {
     id: 'fusion', name: 'Fusion (fiction)', ispSl: 0, ispVac: 20_000, thrustVac: 500_000, mass: 8_000, solid: false, unlockAct: 'X',
     note: 'Fiction. Endgame drive.',
   },
+  // Act VII landers (sim/lander.ts): hypergolic, pressure-fed, no ullage. Isp is the vacuum figure: they fly
+  // only in vacuum or in thin air (Mars, 6 mbar), never at an Earth-like sea level.
+  descent: {
+    id: 'descent', name: 'Descent engine', ispSl: 311, ispVac: 311, thrustVac: 45_000, mass: 180, solid: false, unlockAct: 'VII',
+    note: 'Heron descent stage. Hypergolic, throttles from 10% to full.',
+  },
+  descentSmall: {
+    id: 'descentSmall', name: 'Lander engine', ispSl: 311, ispVac: 311, thrustVac: 6_800, mass: 30, solid: false, unlockAct: 'VII',
+    note: 'Kite Mars lander. Hypergolic, throttles from 10% to full.',
+  },
+  ascent: {
+    id: 'ascent', name: 'Ascent engine', ispSl: 311, ispVac: 311, thrustVac: 16_000, mass: 100, solid: false, unlockAct: 'VII',
+    note: 'Heron ascent stage. Hypergolic, fixed thrust: on or off.',
+  },
 }
 
 /** Order for the Parts list (by vacuum Isp). */
 export const ENGINE_ORDER: EngineId[] = ['solid', 'akm', 'kerolox', 'keroloxVac', 'hydrolox', 'nuclear', 'ion', 'fusion']
 
-export type PayloadId = 'relay1' | 'capsule' | 'probe'
+export type PayloadId = 'relay1' | 'capsule' | 'probe' | 'heron' | 'kite' | 'lantern'
 
 export interface PayloadSpec {
   id: PayloadId
@@ -81,6 +95,12 @@ export const PAYLOADS: Record<PayloadId, PayloadSpec> = {
   capsule: { id: 'capsule', name: 'Wren', mass: 3_500 },
   /** The Pathfinder deep-space probe (Act VI): its own solar arrays, xenon tank and Hall thruster mount. */
   probe: { id: 'probe', name: 'Pathfinder', mass: 1_500 },
+  /** Act VII: the Heron lander's ascent stage cabin (crew, avionics, structure; its engine and tanks are the 'sat' stage). */
+  heron: { id: 'heron', name: 'Heron', mass: 2_150 },
+  /** Act VII: the Kite Mars lander out of its aeroshell (instruments, legs, radar; its descent stage is the 'kick' stage). */
+  kite: { id: 'kite', name: 'Kite', mass: 380 },
+  /** Act VII: the Lantern Titan probe out of its aeroshell. */
+  lantern: { id: 'lantern', name: 'Lantern', mass: 200 },
 }
 
 /** Fixed hardware per stage slot. Tank capacity is fixed; the slider sets the fill. */

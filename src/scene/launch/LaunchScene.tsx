@@ -23,6 +23,7 @@ import { Smoke } from './Smoke'
 import { GridLabels } from './GridLabels'
 import { Trajectories } from './Trajectories'
 import { VoyageScene } from './VoyageScene'
+import { LanderScene } from './LanderScene'
 import { behindPlanet, PIP, RENDER_OVERLAY, RENDER_PIP, resetCameraRotation, USER_EL_MAX, view } from './view'
 
 /** Scroll-to-zoom sensitivity (zoom stops per wheel pixel). */
@@ -42,7 +43,10 @@ export function LaunchScene() {
   useDragRotate()
   // Act VI: a voyage is drawn about whichever body holds it (VoyageScene); every other level keeps the Earth view.
   const voyage = useFlight((s) => Boolean(s.session?.level.voyage))
+  const lander = useFlight((s) => Boolean(s.session?.level.lander))
   if (voyage) return <VoyageScene />
+  // Act VII: a lander is drawn about its own body, the ground under it (LanderScene).
+  if (lander) return <LanderScene />
   return (
     <>
       <Sky />

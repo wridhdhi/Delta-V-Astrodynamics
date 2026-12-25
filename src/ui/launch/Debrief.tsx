@@ -14,6 +14,8 @@ import { useFlight } from '@/store/flight'
 import { useProgress } from '@/store/progress'
 import { fmtHour, fmtKms, fmtLon, fmtMinSec, fmtSmallMs, formatMET } from '../format'
 import { VoyageDebriefRows } from './VoyageDebrief'
+import { LanderDebriefRows } from './LanderPanels'
+import { landerWinText, landerWinTitle } from './landerWords'
 
 /** After the flight: result, stars and why, final numbers against the goal. */
 export function Debrief({ hud }: { hud: FlightHud }) {
@@ -91,11 +93,13 @@ export function Debrief({ hud }: { hud: FlightHud }) {
         </ul>
 
         <div className="grid grid-cols-[1fr_auto_auto_20px] gap-x-4 gap-y-1 rounded-xl border border-line px-4 py-3 text-sm tabular-nums">
-          <span className="hud-label">{hud.rendezvous ? 'Meeting' : hud.voyage ? 'Voyage' : hud.landing ? 'Return' : hud.entry ? 'Entry' : hop ? 'Flight' : hud.pass ? 'Pass' : hud.predict ? 'Prediction' : hud.slot ? 'Station' : 'Final orbit'}</span>
+          <span className="hud-label">{hud.lander ? (hud.lander.goal.type === 'ascent' ? 'Ascent' : 'Landing') : hud.rendezvous ? 'Meeting' : hud.voyage ? 'Voyage' : hud.landing ? 'Return' : hud.entry ? 'Entry' : hop ? 'Flight' : hud.pass ? 'Pass' : hud.predict ? 'Prediction' : hud.slot ? 'Station' : 'Final orbit'}</span>
           <span className="hud-label text-right">Flown</span>
           <span className="hud-label text-right">Goal</span>
           <span />
-          {hud.rendezvous ? (
+          {hud.lander ? (
+            <LanderDebriefRows hud={hud} r={r} />
+          ) : hud.rendezvous ? (
             <RendezvousRows hud={hud} r={r} />
           ) : hud.voyage ? (
             <VoyageDebriefRows hud={hud} r={r} />
@@ -147,6 +151,7 @@ export function Debrief({ hud }: { hud: FlightHud }) {
 }
 
 function winTitle(hud: FlightHud, fromOrbit: boolean): string {
+  if (hud.lander) return landerWinTitle(hud)
   if (hud.rendezvous) return hud.rendezvous.dock ? `Docked with ${hud.rendezvous.targetName}` : `On station by ${hud.rendezvous.targetName}`
   if (hud.voyage) return hud.voyage.goal.type === 'capture' ? `In orbit about ${hud.voyage.targetName}` : hud.voyage.goal.type === 'flyby' ? `Past ${hud.voyage.targetName}, turned toward the Sun` : `Past ${hud.voyage.targetName}`
   if (hud.landing) return 'The booster is home'
@@ -159,6 +164,7 @@ function winTitle(hud: FlightHud, fromOrbit: boolean): string {
 }
 
 function winText(hud: FlightHud, r: FlightResult): string {
+  if (hud.lander && r.lander) return landerWinText(hud, r.lander)
   if (hud.rendezvous && r.rendezvous) {
     const v = r.rendezvous
     if (v.contact) return `The ports met at ${v.contact.closing.toFixed(3)} m/s, ${(v.contact.lateral * 100).toFixed(1)} cm off the line. The latches caught. ${v.rcsFuelKg.toFixed(2)} kg of hydrazine used.`
@@ -245,6 +251,10 @@ function precisionText(p: PrecisionResult): string {
       return Number.isFinite(p.value) ? `${p.value.toFixed(1)}% over the least C3` : '—'
     case 'perihelionAu':
       return Number.isFinite(p.value) ? `perihelion ${p.value.toFixed(3)} AU` : 'not out yet'
+    case 'batteryPct':
+      return Number.isFinite(p.value) ? `${p.value.toFixed(1)}% of the battery` : 'not down'
+    case 'propellantKg':
+      return Number.isFinite(p.value) ? `${Math.round(p.value).toLocaleString('en-US')} kg of propellant` : '—'
   }
 }
 

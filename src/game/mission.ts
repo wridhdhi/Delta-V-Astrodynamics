@@ -14,7 +14,9 @@
 import { DEG, R_EARTH } from '@/sim/constants'
 import type { OrbitElements } from '@/sim/orbit'
 import type { LevelGoal, Precision, PrecisionMetric } from './levels'
+import { LANDER_FAIL_TEXT, type LanderFailReason } from './landerText'
 import { isVoyageGoal } from './voyage'
+import { isLanderGoal } from './lander'
 
 /** Periapsis below this after the final burn fails an orbit flight (spec). */
 export const ORBIT_MIN_PE = 120_000
@@ -100,6 +102,8 @@ export function angleDiffDeg(a: number, b: number): number {
 export function checkGoal(el: OrbitElements, goal: LevelGoal, ctx: GoalContext): GoalCheck {
   // A voyage is checked on its watch of the flight (voyage.ts, through the session).
   if (isVoyageGoal(goal)) return { met: false }
+  // A lander is checked by its flight computer (lander.ts, through the session).
+  if (isLanderGoal(goal)) return { met: false }
   if (goal.type === 'groundtrack') {
     const pass = ctx.passMiss !== undefined && ctx.passMiss !== null && ctx.passMiss <= goal.missKm * 1000
     return { pass, met: pass && ctx.passDone === true }
@@ -213,6 +217,7 @@ export type FailReason =
   | 'too-low'
   | 'wide-pass'
   | 'weak-flyby'
+  | LanderFailReason
 
 export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   impact: { title: 'Vehicle lost on impact', text: 'The vehicle hit the ground.' },
@@ -332,6 +337,7 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'Losses over the limit',
     text: 'Gravity, drag and steering losses passed the level limit. Climb out of the thick air sooner, and turn with the velocity, not across it.',
   },
+  ...LANDER_FAIL_TEXT,
 }
 
 /** The final numbers a precision bonus can read. */
@@ -363,6 +369,8 @@ export interface PrecisionInput {
   rendezvous?: { rangeM: number; fuelKg: number; lateralM: number | null } | null
   /** Voyage read-outs (null: not a voyage): Δv spent (m/s), departure C3 over the window's least (%), perihelion after a flyby (AU). */
   voyage?: { dvSpent: number; c3OverMinPct: number | null; perihelionAu: number | null } | null
+  /** Lander read-outs (Act VII; null: not a lander level): battery used by touchdown, % (null: not down, or no battery); propellant burned, kg (null: not down / not holding). */
+  lander?: { batteryPct: number | null; propellantKg: number | null } | null
 }
 
 export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
@@ -415,6 +423,10 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
       return x.voyage?.c3OverMinPct ?? Infinity
     case 'perihelionAu':
       return x.voyage?.perihelionAu ?? Infinity
+    case 'batteryPct':
+      return x.lander?.batteryPct ?? Infinity
+    case 'propellantKg':
+      return x.lander?.propellantKg ?? Infinity
   }
 }
 

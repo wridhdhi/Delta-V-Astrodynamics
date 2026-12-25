@@ -7,6 +7,7 @@
  */
 import { BOOSTER } from './booster'
 import { G0 } from './constants'
+import { LANDERS, type LanderKind } from './lander'
 import { CD, ENGINES, PAYLOADS, SLOTS, type EngineId, type EngineSpec, type PayloadId } from './parts'
 import { DOCK, RCS } from './rcs'
 
@@ -44,6 +45,12 @@ export interface VehicleConfig {
    * load 0..1. It flies in the kick motor's place (stage id 'kick'); a level fits one or the other.
    */
   departure?: { engineId: 'hydrolox' | 'nuclear'; fuelFraction: number }
+  /**
+   * Act VII: a lander or entry probe (sim/lander.ts). Its descent stage flies in the kick motor's place
+   * (stage id 'kick'), its ascent stage on the satellite slot ('sat'); loads 0..1. chuteM: the
+   * diameter of the probe's descent canopy, m (Titan).
+   */
+  lander?: { kind: LanderKind; descentFill: number; ascentFill: number; chuteM?: number }
 }
 
 export const DEFAULT_VEHICLE: VehicleConfig = {
@@ -129,7 +136,9 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
         ? makeStage('boosters', ENGINES.solid, n, SLOTS.booster.casingDry * n,
             SLOTS.booster.fuel * n, SLOTS.booster.fuel * n, n * CD * discArea(SLOTS.booster.diameter))
         : null,
-    kick: config.departure
+    kick: config.lander
+      ? landerDescent(config.lander)
+      : config.departure
       ? makeStage('kick', ENGINES[config.departure.engineId], 1, SLOTS.departure.tankDry,
           SLOTS.departure.capacity * clamp01(config.departure.fuelFraction), SLOTS.departure.capacity, 0)
       : config.retro
@@ -139,12 +148,28 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
       ? makeStage('kick', ENGINES.akm, 1, SLOTS.kick.caseDry,
           SLOTS.kick.capacity * clamp01(config.kick.fuelFraction), SLOTS.kick.capacity, 0)
       : null,
-    sat: config.sat
+    sat: config.lander
+      ? landerAscent(config.lander)
+      : config.sat
       ? config.sat.engineId === 'ion'
         ? makeStage('sat', ENGINES.ion, SLOTS.ion.thrusters, 0, SLOTS.ion.capacity * clamp01(config.sat.fuelFraction), SLOTS.ion.capacity, 0)
         : makeStage('sat', ENGINES.hydrazine, SLOTS.sat.thrusters, 0, SLOTS.sat.capacity * clamp01(config.sat.fuelFraction), SLOTS.sat.capacity, 0)
       : null,
   }
+}
+
+/** Act VII: a lander's descent stage (kick slot), or null when it has none. */
+function landerDescent(l: NonNullable<VehicleConfig['lander']>): StageSpec | null {
+  const d = LANDERS[l.kind].descent
+  if (!d) return null
+  return makeStage('kick', ENGINES[d.engine], 1, d.tankDry, d.capacity * Math.min(1, Math.max(0, l.descentFill)), d.capacity, 0)
+}
+
+/** Act VII: a lander's ascent stage engine and tanks (satellite slot), or null when it has none. */
+function landerAscent(l: NonNullable<VehicleConfig['lander']>): StageSpec | null {
+  const a = LANDERS[l.kind].ascent
+  if (!a) return null
+  return makeStage('sat', ENGINES.ascent, 1, 0, a.capacity * Math.min(1, Math.max(0, l.ascentFill)), a.capacity, 0)
 }
 
 // ---------------------------------------------------------------------------

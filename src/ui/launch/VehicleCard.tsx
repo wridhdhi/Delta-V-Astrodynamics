@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import type { FlightHud, StageRow } from '@/game/hud'
 import { fmtVoyageDistance } from '@/game/voyageHud'
+import { LanderVehicle } from './LanderPanels'
 import { cn } from '@/lib/utils'
 import { TARGET_MARGIN } from '@/store/design'
 import { fmtKms, fmtPct, fmtTonnes } from '../format'
@@ -32,6 +33,8 @@ function stagePill(row: StageRow, ullage: string | null): { label: string } & Pi
 }
 
 export function VehicleCard({ hud }: { hud: FlightHud }) {
+  // Act VII: the lander's shell, canopies, engine and tanks.
+  if (hud.lander) return <LanderVehicle hud={hud} />
   const en = hud.entry
   const ld = hud.landing
   const payloadPill = ld
