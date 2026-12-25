@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { skyDarkness } from './skyState'
+import { BODIES } from '@/sim/bodies'
+import { skyDarkness, skyPressure } from './skyState'
 
 describe('Space sky darkness', () => {
+  it('is black on the pad of an airless world, and day on the pad of a world with air', () => {
+    expect(skyDarkness(0, 0, skyPressure(BODIES.pebble))).toBe(1)
+    expect(skyDarkness(0, 0, skyPressure(BODIES.leadmoon))).toBe(1)
+    expect(skyDarkness(0, 0, skyPressure(BODIES.moon))).toBe(1)
+    expect(skyDarkness(0, 0, skyPressure(BODIES.earth))).toBeCloseTo(0, 9)
+    expect(skyDarkness(0, 0, skyPressure(BODIES.soup))).toBeCloseTo(0, 9)
+  })
+
   it('is day on the pad, black above the air, and space at Orbit zoom from anywhere', () => {
     expect(skyDarkness(0, 0)).toBeCloseTo(0, 9)
     expect(skyDarkness(-5, 0)).toBeCloseTo(0, 9)

@@ -191,6 +191,15 @@ describe('Act XI · 11.3 Lead Moon', () => {
     expect(Math.sqrt(b.mu / b.radius)).toBeCloseTo(5072, -1)
   })
 
+  it('airless: on the pad (−0 m) warp is not held to the in-the-air cap', () => {
+    const s = session('11.3')
+    expect(b.atmosphere).toBeNull()
+    // Two seconds standing on the pad: the altitude settles a hair below 0 (rounding).
+    for (let i = 0; i < 120; i++) s.tick(FRAME)
+    expect(Math.abs(s.sim.altitude)).toBeLessThan(1e-3)
+    expect(s.sim.maxWarp()).toBe(20)
+  })
+
   it('Stage 1 alone (no strap-ons) or a nuclear Stage 1: thrust-to-weight under 1, no liftoff', () => {
     for (const c of [pick('11.3', 'boosters', 'none'), pick('11.3', 's1', 'nuclear')]) {
       const s = session('11.3', c)

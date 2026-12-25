@@ -1497,7 +1497,8 @@ export class Simulation {
     if (this.landerMode()) return this.landerMaxWarp()
     // A capsule is one blunt body flying trimmed: no slender-rocket dynamics to resolve in the air.
     // So is the booster coming home, held tail first by its grid fins.
-    if (this.altitude < this.airTop) return this.capsuleMode() || this.boosterMode() ? MAX_WARP_VACUUM : MAX_WARP_ATMOSPHERE
+    // An airless world has no air to be in (its airTop is 0, and a pad reads −0 m).
+    if (this.airTop > 0 && this.altitude < this.airTop) return this.capsuleMode() || this.boosterMode() ? MAX_WARP_VACUUM : MAX_WARP_ATMOSPHERE
     // Three bodies or n bodies (Acts IX–X): months of coasting on the adaptive integrator.
     if (this.coaster) return this.canCoastOnRails() ? MAX_WARP_VOYAGE : MAX_WARP_VACUUM
     // Between bodies: months of coasting on rails; a low-thrust burn integrated under warp.

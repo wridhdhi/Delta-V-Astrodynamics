@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { pressureRatio } from '@/sim/atmosphere'
+import type { Body } from '@/sim/bodies'
 import { smoothstep } from './view'
 
 /** Backdrops (display only). */
@@ -18,6 +19,14 @@ export const sky = { dark: 0 }
 
 /** The HTML labels over the scene flip to light text when the sky is dark (with hysteresis, so they do not flicker). */
 export const useSkyDark = create<{ dark: boolean }>(() => ({ dark: false }))
+
+/** No air at any height: an airless world's sky is black on the pad. */
+const NO_AIR = (): number => 0
+
+/** The pressure profile the sky reads for a body: its own air, or none on an airless world (Pebble, Lead Moon, the Moon). */
+export function skyPressure(body: Pick<Body, 'atmosphere'>): (h: number) => number {
+  return body.atmosphere ? body.atmosphere.pressureRatio : NO_AIR
+}
 
 /**
  * Darkness of the Space backdrop: the air thins with the camera's altitude
