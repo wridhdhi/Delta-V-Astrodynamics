@@ -13,7 +13,9 @@ describe('builder: which levels and which steps', () => {
     expect(isBuildLevel(getLevel('6.1'))).toBe(false)
     expect(isBuildLevel(getLevel('1.1'))).toBe(true)
     expect(isBuildLevel(getLevel('10.1'))).toBe(true)
-    expect(allLevels().filter(isBuildLevel).map((l) => l.id)).toEqual(['1.1', '1.2', '1.3', '1.4', '10.1'])
+    // Acts I–X (the later acts check their own build levels).
+    const upToX = (l: { act: string }) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'].includes(l.act)
+    expect(allLevels().filter((l) => isBuildLevel(l) && upToX(l)).map((l) => l.id)).toEqual(['1.1', '1.2', '1.3', '1.4', '10.1'])
   })
 
   it('a pad build walks every step; a mid-mission build only payload and delivery', () => {

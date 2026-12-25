@@ -29,7 +29,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { AU } from '@/game/voyage'
 import { keyboard } from '@/input/controller'
-import { BODIES, bodyState, ECLIPTIC_NORMAL, type BodyId } from '@/sim/bodies'
+import { BODIES, bodyState, ECLIPTIC_NORMAL, systemStar, type BodyId } from '@/sim/bodies'
 import { propagateConic } from '@/sim/conics'
 import { DEG } from '@/sim/constants'
 import { cross3, normalize3, rotateAxis3, vec3, type Vec3 } from '@/sim/vec3'
@@ -220,16 +220,17 @@ export function BodiesLayer() {
     const s = sess.sim.state
     const central = s.body
     const t = (sess.voyage?.epoch ?? 0) + s.t
-    // The Sun, about the central body (none for a world with no star in the catalog: Gravis).
-    const hasSun = central === 'sun' || BODIES[central].parent !== null
-    if (hasSun) bodyState('sun', central, t, buf.sun)
+    // The system's star (the Sun, or Act XII's Cinder), about the central body (none for a world alone: Gravis).
+    const star = systemStar(central)
+    const hasSun = star !== null
+    if (star) bodyState(star, central, t, buf.sun)
     ids.forEach((id, k) => {
       const b = BODIES[id]
       const at: Vec3 = id === central ? [0, 0, 0] : stretchPoint(bodyState(id, central, t).r, buf.at)
       for (let j = 0; j < 3; j++) buf.c[j] = at[j]! - view.anchor[j]!
       // Lit from the Sun, turned a little toward the viewer so the lit side reads from above the ecliptic.
       let light: Vec3 | null = null
-      if (hasSun && id !== 'sun') {
+      if (hasSun && id !== star) {
         for (let j = 0; j < 3; j++) buf.L[j] = buf.sun[j]! - at[j]!
         normalize3(buf.L, buf.L)
         for (let j = 0; j < 3; j++) buf.L[j] = buf.L[j]! + 0.5 * view.back[j]!

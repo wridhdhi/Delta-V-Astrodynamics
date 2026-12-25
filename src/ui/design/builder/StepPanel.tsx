@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { Fragment, useMemo } from 'react'
 import { ArrowRight, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch'
 import {
   baffleOption,
   levelWorld,
+  startRows,
   liftoffNumbers,
   needWhy,
   stackBudget,
@@ -193,6 +194,7 @@ function MissionPanel({ level, site, plan, config }: StepPanelProps) {
   const need = useMemo(() => levelNeed(level, site, plan), [level, site, plan])
   const flown = useMemo(() => levelConfig(config, level), [config, level])
   const lift = liftoffNumbers(level, flown, site)
+  const away = startRows(level)
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex flex-col gap-1">
@@ -201,6 +203,16 @@ function MissionPanel({ level, site, plan, config }: StepPanelProps) {
           {level.text}
         </p>
       </div>
+      {away ? (
+        <div className="hud-row grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 p-2.5 text-xs">
+          {away.map((r) => (
+            <Fragment key={r.label}>
+              <span className="text-muted">{r.label}</span>
+              <span className="text-right tabular-nums">{r.value}</span>
+            </Fragment>
+          ))}
+        </div>
+      ) : (
       <div className="hud-row grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 p-2.5 text-xs">
         <span className="text-muted">World</span>
         <span className="text-right">
@@ -220,13 +232,14 @@ function MissionPanel({ level, site, plan, config }: StepPanelProps) {
           W = m g = {fmtTonnes(lift.mass)} × {lift.g.toFixed(2)} m/s² (gravity less spin)
         </span>
       </div>
+      )}
       <div className="flex flex-col gap-0.5">
         <span className="text-xs">
           Needs <span className="font-semibold tabular-nums">{fmtKms(need.total)} km/s</span> of Δv
         </span>
         <span className="text-2xs leading-snug text-muted">{needWhy(need)}</span>
       </div>
-      {level.goal.type === 'heavy' && <p className="text-2xs text-muted">The Gravis ascent model (bottom right) flies the stack you build here.</p>}
+      {level.goal.type === 'heavy' && <p className="text-2xs text-muted">The {w.name} ascent model (bottom right) flies the stack you build here.</p>}
     </div>
   )
 }

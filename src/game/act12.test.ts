@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest'
+import { BODIES, orbitalPeriod } from '@/sim/bodies'
+import { CINDER, FLINT_WORLD } from '@/sim/otherSunsBodies'
+import { DEFAULT_VEHICLE, type VehicleConfig } from '@/sim/vehicle'
+import { buildChecks, builderSteps } from './builder'
+import { getLevel, levelConfig, levelNeed, type LevelMeta } from './levels'
+import { hopBestOnDay, hopNumbers, synodicPeriod } from './otherSuns'
+import { FlightSession } from './session'
+import { porkchop, voyageSetup, type VoyageSpec } from './voyage'
+
+const FRAME = 1 / 60
+const DAY = 86_400
+
+/** Fly to the result at the highest warp the session allows, pressing Continue at each card. */
+function fly(s: FlightSession, maxDays = 40) {
+  const cards: string[] = []
+  const titles: string[] = []
+  for (let frames = 0; (!s.result || s.breakpoint) && s.sim.state.t < maxDays * DAY; frames++) {
+    if (frames > 400_000) throw new Error(`stalled at t = ${s.sim.state.t.toFixed(1)} s about ${s.sim.state.body}`)
+    if (s.breakpoint) {
+      cards.push(s.breakpoint.type)
+      if (s.breakpoint.card) titles.push(s.breakpoint.card.title)
+      s.continueBreakpoint()
+    }
+    s.setWarp(1_000_000)
+    s.tick(FRAME)
+  }
+  return { r: s.result!, cards, titles }
+}
+
+const withPayload = (payloadId: VehicleConfig['payloadId']): VehicleConfig => ({ ...DEFAULT_VEHICLE, payloadId, tug: { fuelFraction: 1 } })
+const session = (l: LevelMeta, config: VehicleConfig, plan = {}) => new FlightSession(config, l, { plan })
+
+/** Departure days where the least departure Δv over every time of flight is a local minimum. */
+function valleys(v: VoyageSpec): number[] {
+  const days = porkchop(v).departDays
+  const dv = days.map((d) => hopBestOnDay(v, d).dv)
+  return days.filter((_, i) => i > 0 && i < days.length - 1 && dv[i]! < dv[i - 1]! && dv[i]! <= dv[i + 1]!)
+}
+
+describe('Act XII · the Cinder system', () => {
+  it('a red dwarf of Proxima’s class: L = R²T⁴ = 0.00175 L☉; Mars-sized planets in a 5:3 chain, locked to their orbits', () => {
+    expect(CINDER.luminositySuns).toBeCloseTo(0.15 ** 2 * (3050 / 5772) ** 4, 10)
+    expect(CINDER.luminositySuns).toBeGreaterThan(0.0017)
+    expect(CINDER.luminositySuns).toBeLessThan(0.0018)
+    expect(orbitalPeriod('flint') / DAY).toBeCloseTo(5, 9)
+    expect(orbitalPeriod('ember') / DAY).toBeCloseTo(3, 9)
+    expect(orbitalPeriod('ash') / DAY).toBeCloseTo(25 / 3, 9)
+    // Kepler's third law on μ★ + μp.
+    for (const id of ['flint', 'ember', 'ash'] as const) {
+      const b = BODIES[id]
+      expect(2 * Math.PI * Math.sqrt(b.orbit!.a ** 3 / (CINDER.mu + b.mu))).toBeCloseTo(orbitalPeriod(id), 3)
+      expect(b.rotationRate).toBeCloseTo((2 * Math.PI) / orbitalPeriod(id), 15)
+      expect(b.atmosphere).toBeNull()
+      expect(b.soi).toBeCloseTo(b.orbit!.a * (b.mu / CINDER.mu) ** 0.4, 0)
+    }
+    expect(FLINT_WORLD.massEarths).toBeCloseTo(0.1, 6)
+    expect(FLINT_WORLD.radiusEarths).toBeCloseTo(0.540, 3)
+    expect(BODIES.cinder.star).toBe(true)
+  })
+})
+
+describe('Act XII · 12.1 Red Dwarf Hop', () => {
+  const l = () => getLevel('12.1')
+  const v = () => l().voyage!
+
+  it('windows every S = 1/|1/T₁ − 1/T₂| = 7.5 days: the porkchop’s valleys are 7.5 days apart, ≈ 4.1 km/s in them, over 13 km/s on the default date', () => {
+    const h = hopNumbers(v())
+    expect(synodicPeriod(5 * DAY, 3 * DAY) / DAY).toBeCloseTo(7.5, 9)
+    expect(h.synodic / DAY).toBeCloseTo(7.5, 9)
+    const vs = valleys(v())
+    expect(vs.length).toBe(2)
+    expect(vs[1]! - vs[0]!).toBeCloseTo(7.5, 0)
+    // The Hohmann alignment the phase-angle model predicts falls in the first valley.
+    expect(Math.abs(h.waitFromEpoch / DAY - vs[0]!)).toBeLessThan(0.5)
+    expect(h.departureMin).toBeGreaterThan(3_900)
+    expect(h.departureMin).toBeLessThan(4_300)
+    expect(hopBestOnDay(v(), v().porkchop!.defaultDepartDay).dv).toBeGreaterThan(13_000)
+    // Patched conics hold: X = 2μ/(r_SOI v∞²) about Earth → Mars's 0.1, not the 0.75 an Earth-mass Flint would give.
+    const pc = porkchop(v())
+    const X = (2 * BODIES.flint.mu) / (BODIES.flint.soi * pc.min.c3)
+    expect(X).toBeLessThan(0.15)
+    const qEarth = 3.986e14 / CINDER.mu, f = Math.sqrt(pc.min.c3) / Math.sqrt(CINDER.mu / BODIES.flint.orbit!.a)
+    expect((2 * qEarth ** 0.6) / f ** 2).toBeGreaterThan(0.4)
+  })
+
+  it('the builder: a mid-mission build (payload, delivery, review); the tug, never the launcher; the smallsat fits the window, the probe does not', () => {
+    expect(builderSteps(l())).toEqual(['mission', 'payload', 'delivery', 'review'])
+    const c = levelConfig(withPayload('smallsat'), l())
+    expect(c.tug).toEqual({ fuelFraction: 1 })
+    expect(c.payloadId).toBe('smallsat')
+    const best = { departDay: porkchop(v()).min.departDay, tofDays: porkchop(v()).min.tofDays }
+    const dv = (p: VehicleConfig['payloadId'], plan: { departDay?: number; tofDays?: number } = best) => buildChecks(l(), withPayload(p), undefined, plan).find((x) => x.id === 'dv')!
+    expect(dv('smallsat').ok).toBe(true)
+    expect(dv('cubesats').ok).toBe(true)
+    expect(dv('probe').ok).toBe(false)
+    // The default date: short with any payload.
+    expect(dv('cubesats', {}).ok).toBe(false)
+    expect(levelNeed(l(), undefined, {}).total).toBeGreaterThan(13_000)
+  })
+
+  it('in the window on the smallsat: departure ≈ 3.9 km/s, the tug re-aims (the patched boundary) and trims; 600 km past Ember, ★★★', () => {
+    const pc = porkchop(v())
+    const plan = { departDay: pc.min.departDay, tofDays: pc.min.tofDays }
+    const s = session(l(), withPayload('smallsat'), plan)
+    expect(s.sim.state.body).toBe('flint')
+    expect(s.sim.state.stages.s1.attached).toBe(false)
+    expect(s.sim.departure).toBe(true)
+    expect(s.sim.remainingDeltaV().total).toBeGreaterThan(4_900)
+    const { r, cards, titles } = fly(s)
+    expect(r.outcome).toBe('success')
+    expect(r.stars.stars).toBe(3)
+    const b = r.voyage!.burns.map((x) => x.dv)
+    expect(b[0]!).toBeGreaterThan(3_850)
+    expect(b[0]!).toBeLessThan(4_050)
+    expect(b[1]!).toBeLessThan(500)
+    expect(r.voyage!.periapsisAlt! / 1000).toBeGreaterThan(200)
+    expect(r.voyage!.periapsisAlt! / 1000).toBeLessThan(2000)
+    expect(r.voyage!.soiMet! / DAY).toBeLessThan(3)
+    expect(cards).toContain('soi-exit')
+    expect(cards).toContain('soi-enter')
+    expect(titles).toContain('Departure · the window')
+    expect(titles).toContain('Tug re-aim · Lambert')
+    expect(r.breakpointsSkipped).toBe(0)
+    expect(voyageSetup('12.1', v(), plan).numbers.c3).toBeCloseTo(pc.min.c3, 0)
+  }, 60_000)
+
+  it('the default date (off-window) runs the tug dry short of its C3: fail on Δv; so does the 1.5 t probe in the window', () => {
+    const d = fly(session(l(), withPayload('smallsat')))
+    expect(d.r.outcome).toBe('fail')
+    expect(d.r.reason).toBe('fuel')
+    expect(d.titles).toContain('Tug dry · short of the window')
+    const pc = porkchop(v())
+    const p = fly(session(l(), withPayload('probe'), { departDay: pc.min.departDay, tofDays: pc.min.tofDays }))
+    expect(p.r.outcome).toBe('fail')
+    expect(p.r.reason).toBe('fuel')
+  }, 60_000)
+})

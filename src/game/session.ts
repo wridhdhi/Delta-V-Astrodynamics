@@ -999,7 +999,7 @@ export class FlightSession {
     const planDone = this.mem.phase === 'done' || this.mem.burnIndex >= this.autopilot.plan.length
     // An encounter or a flyby has a date: the arrival on the plan, with slack for the corrections.
     const deadlineMet = n && n.periapsisMet !== null && goal.type !== 'capture' ? n.periapsisMet * 1.1 + 5 * 86_400 : null
-    const v = voyageVerdict(goal, this.sim, w, { burning: this.burning, planDone, deadlineMet })
+    const v = voyageVerdict(goal, this.sim, w, { burning: this.burning, planDone, deadlineMet, plannedC3: n?.c3 })
     if (!v) return
     this.finish(v.success ? 'success' : 'fail', v.reason)
   }

@@ -1,0 +1,76 @@
+{
+  "act": "XII",
+  "title": "Other Suns",
+  "chapter": "8–12",
+  "levels": [
+    {
+      "id": "12.1",
+      "name": "Red Dwarf Hop",
+      "brief": "Flint to Ember: a porkchop with a window every 7.5 days.",
+      "text": "Cinder is a red dwarf of 0.12 Sun masses. Its planets are close, quick and Mars-sized: Flint goes round in 5 days, Ember in 3, a 5:3 resonance. They line up every S = 1/|1/T₁ − 1/T₂| = 7.5 days, so a window opens every week, not every 26 months. Between windows the porkchop is a wall: on the plan's date the arc needs over 13 km/s. Pick a cell in a dark valley. The tug burns the departure and flies the corrections. Its Δv depends on what it pushes: m₀/m_f = e^(Δv/vₑ).",
+      "goal": {
+        "type": "encounter",
+        "body": "ember",
+        "periapsisMinKm": 200,
+        "periapsisMaxKm": 2000
+      },
+      "voyage": {
+        "kind": "hop",
+        "epoch": "2041-02-27T00:00:00Z",
+        "from": "flint",
+        "target": "ember",
+        "bodies": [
+          "flint",
+          "cinder",
+          "ember"
+        ],
+        "parkingKm": 300,
+        "periapsisKm": 600,
+        "porkchop": {
+          "departDays": 16,
+          "departStepDays": 0.25,
+          "tofMinDays": 0.5,
+          "tofMaxDays": 4,
+          "tofStepDays": 0.1,
+          "defaultDepartDay": 1,
+          "defaultTofDays": 2.1
+        }
+      },
+      "build": {
+        "payloads": [
+          "smallsat",
+          "cubesats",
+          "probe"
+        ],
+        "deliveries": [
+          "tug"
+        ],
+        "boosters": []
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.05,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": true,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": [
+        "departure-ignition",
+        "departure-cutoff",
+        "soi-exit",
+        "departure-ignition",
+        "departure-cutoff",
+        "soi-enter",
+        "departure-ignition",
+        "departure-cutoff",
+        "periapsis"
+      ],
+      "precision": {
+        "metric": "c3OverMinPct",
+        "max": 10,
+        "label": "C3 within 10% of the porkchop's least"
+      }
+    }
+  ]
+}
