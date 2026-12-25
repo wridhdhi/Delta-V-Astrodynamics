@@ -9,6 +9,7 @@
 import { ispAt } from '@/sim/atmosphere'
 import { BODIES, type BodyId } from '@/sim/bodies'
 import { G0 } from '@/sim/constants'
+import { SLOSH_ZETA } from '@/sim/fluid'
 import { dispenserHeight, DISPENSER_LAYOUT, LAYOUT, TUG_LAYOUT } from '@/sim/layout'
 import { BOOSTERS, ENGINE_ORDER, ENGINES, FAIRING_ENVELOPE, PAYLOADS, SLOTS, STOWED, type BoosterKind, type EngineId, type PayloadId } from '@/sim/parts'
 import { buildVehicle, stackFromSpec, stackMass, type DeltaVBudget, type StageSpec, type VehicleConfig } from '@/sim/vehicle'
@@ -114,7 +115,7 @@ const thrustText = (n: number) => (n >= 1000 ? `${kN(n)} kN` : `${Math.round(n)}
 /** The vacuum Δv budget of what flies on this level (the whole stack from the pad; from orbit, only what is left). */
 export function stackBudget(level: LevelMeta, flown: VehicleConfig): DeltaVBudget {
   if (level.voyage || isFieldLevel(level) || level.lander) return voyageBuild(flown, 1).budget
-  return evaluateBuild(flown, 1, Boolean(level.start), level.start?.satelliteOnly === true, Boolean(level.hardware?.includes('capsule'))).budget
+  return evaluateBuild(flown, 1, Boolean(level.start), level.start?.satelliteOnly === true, Boolean(level.hardware?.includes('capsule')), level.fluid).budget
 }
 
 /** Liftoff thrust (at the surface's pressure), mass and T/W against the site's effective gravity. */
@@ -463,6 +464,7 @@ export function stackWords(c: VehicleConfig): string[] {
   if (spec.boosters) w.push(`${spec.boosters.engineCount} × ${(c.heavyBoosters ?? 0) > 0 ? 'heavy solid' : BOOSTERS[c.boosterKind ?? 'standard'].name}`)
   w.push(`Stage 1 (${ENGINES[c.s1.engineId].name}, ${Math.round(c.s1.fuelFraction * 100)}%)`)
   w.push(`Stage 2 (${ENGINES[c.s2.engineId].name}, ${Math.round(c.s2.fuelFraction * 100)}%)`)
+  if (c.baffles) w.push('ring baffles in both tanks')
   if (c.tug) w.push('tug')
   else if (c.kick) w.push('kick motor')
   w.push(spec.payloadName)
@@ -563,4 +565,47 @@ export function stepStates(level: LevelMeta, checks: BuildCheck[], current: Buil
     out[s] = s === current ? 'current' : fails ? 'fail' : i < at || s === 'mission' ? 'done' : 'todo'
   }
   return out
+}
+
+/** The baffles toggle of the Stage 1 and Stage 2 steps (full-fluid levels only). */
+export interface BaffleOption {
+  on: boolean
+  /** Both tanks' baffles, kg. */
+  massKg: number
+  /** Stack Δv with the toggle flipped minus as now, m/s. */
+  dvChangeMs: number
+  text: string
+  /** What they do, with the numbers. */
+  why: string
+  /** The config with the toggle flipped. */
+  apply: (c: VehicleConfig) => VehicleConfig
+}
+
+/**
+ * Ring baffles: offered on levels with the full fluid model (`fluid: 'full'`),
+ * where they raise the slosh damping ratio from SLOSH_ZETA.bare to
+ * SLOSH_ZETA.baffled for SLOTS.baffles of mass in the two liquid tanks.
+ * Elsewhere: null (levelConfig strips them).
+ */
+export function baffleOption(level: LevelMeta, config: VehicleConfig): BaffleOption | null {
+  if (level.fluid !== 'full') return null
+  const flown = levelConfig(config, level)
+  const on = flown.baffles === true
+  const flip = (c: VehicleConfig): VehicleConfig => {
+    const next = { ...c }
+    if (on) delete next.baffles
+    else next.baffles = true
+    return next
+  }
+  const massKg = SLOTS.baffles.s1Dry + SLOTS.baffles.s2Dry
+  const dvChangeMs = stackBudget(level, levelConfig(flip(config), level)).total - stackBudget(level, flown).total
+  const { bare, baffled } = SLOSH_ZETA
+  return {
+    on,
+    massKg,
+    dvChangeMs,
+    text: `Ring baffles in both tanks · ${massKg} kg (${SLOTS.baffles.s1Dry} + ${SLOTS.baffles.s2Dry})`,
+    why: `Slosh damping ratio ζ = ${bare} bare vs ${baffled} baffled: a swing dies out ${Math.round(baffled / bare)}× faster, so the outlet stays covered after a turn or a shutdown`,
+    apply: flip,
+  }
 }

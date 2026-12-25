@@ -157,8 +157,11 @@ export const SLOTS = {
   tug: { tankDry: 450, capacity: 3_000, diameter: 2.4 },
   /** Multi-satellite dispenser (builder): the frame that holds two to four smallsats and releases them one by one. */
   dispenser: { frameDry: 180 },
-  /** Anti-slosh ring baffles in the liquid tanks, kg per tank (builder; their damping is the sim's fluid model). */
-  baffles: { s1Dry: 350, s2Dry: 110 },
+  /**
+   * Anti-slosh ring baffles in the liquid tanks, kg per tank (builder): about 1% of each tank's dry
+   * mass (9,770 and 4,650 kg). They raise the slosh damping ratio from 0.008 to 0.05 (fluid.ts SLOSH_ZETA).
+   */
+  baffles: { s1Dry: 98, s2Dry: 47 },
 } as const
 
 /**

@@ -3,8 +3,9 @@ import { ArrowRight, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Slider } from '@/components/ui/slider'
+import { Switch } from '@/components/ui/switch'
 import {
-
+  baffleOption,
   levelWorld,
   liftoffNumbers,
   needWhy,
@@ -61,6 +62,7 @@ function OptionsPanel({ step, level, config, site, plan, onStep, onAutosize }: S
       </div>
       {options.length === 1 && <p className="text-2xs text-muted">The only {STEP_LABELS[step].toLowerCase()} this level offers; later levels open more.</p>}
       {(step === 's1' || step === 's2') && <FuelRow stage={step} flown={flown} onAutosize={onAutosize} />}
+      {(step === 's1' || step === 's2') && <BaffleRow level={level} config={config} />}
       {step === 'delivery' && (flown.kick || flown.tug) && <LoadRow flown={flown} />}
       {advice && (
         <div className="flex flex-col gap-1.5 rounded-xl border border-red/60 bg-red/5 p-2.5" role="status">
@@ -100,6 +102,26 @@ function OptionRow({ o, onPick }: { o: PartOption; onPick: () => void }) {
       </span>
       <span className="pl-[22px] text-2xs leading-snug text-muted">{o.note}</span>
     </button>
+  )
+}
+
+/** Full-fluid levels: ring baffles in both liquid tanks, on or off, with their mass, Δv and what they do. */
+function BaffleRow({ level, config }: { level: LevelMeta; config: VehicleConfig }) {
+  const apply = useDesign((s) => s.applyConfig)
+  const b = useMemo(() => baffleOption(level, config), [level, config])
+  if (!b) return null
+  return (
+    <div className="hud-row flex flex-col gap-1 p-2.5">
+      <label className="flex items-center justify-between gap-2 text-sm">
+        <span className="font-semibold">Ring baffles</span>
+        <Switch aria-label="Ring baffles" checked={b.on} onCheckedChange={() => apply(b.apply)} />
+      </label>
+      <span className="text-2xs tabular-nums text-muted">
+        {b.text} · {b.on ? 'removing gives' : 'fitting costs'} {b.dvChangeMs >= 0 ? '+' : '−'}
+        {Math.abs(b.dvChangeMs).toFixed(0)} m/s
+      </span>
+      <span className="text-2xs leading-snug text-muted">{b.why}</span>
+    </div>
   )
 }
 

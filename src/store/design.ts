@@ -153,7 +153,7 @@ export const useDesign = create<DesignState>((set, get) => ({
     const flown = levelConfig(get().config, level)
     const burns = levelNeed(level, resolveSite(level, currentSiteId(app)), planChoiceFor(app.levelId)).burns
     const kickBurn = flown.kick && burns ? burns[burns.length - 1] : undefined
-    const res = autoSize(flown, need, { minTWR: get().keepTWR ? 1.2 : 1.0, targetMargin: TARGET_MARGIN, upperOnly, kickBurn })
+    const res = autoSize(flown, need, { minTWR: get().keepTWR ? 1.2 : 1.0, targetMargin: TARGET_MARGIN, upperOnly, kickBurn, fluid: level.fluid })
     // Only what the player sizes changes: a level-fixed Stage 2 load stays the player's own.
     const config = kickBurn !== undefined ? { ...get().config, kick: res.config.kick } : { ...res.config, kick: get().config.kick }
     set({ config, lastAutosize: res })
@@ -339,7 +339,7 @@ export function useDesignDerived(): DesignDerived {
     // Act VI: only the departure stage and the probe fly (the launcher is gone).
     const voyage = Boolean(level.voyage) || isFieldLevel(level)
     const lander = Boolean(level.lander)
-    const stats = voyage || lander ? voyageBuild(config, need?.total ?? 1) : evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule)
+    const stats = voyage || lander ? voyageBuild(config, need?.total ?? 1) : evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule, level.fluid)
     // A level with no Δv Need (a prediction) has no margin to speak of.
     const margin = need && need.total > 0 ? stats.margin : null
     // Build levels: liftoff T/W at the level world's gravity at the site (the builder's check).
