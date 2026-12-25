@@ -10,7 +10,7 @@ import { DEG, G0 } from '@/sim/constants'
 import { BOOSTER } from '@/sim/booster'
 import { getLevel, resolveSite } from '@/game/levels'
 import { cn } from '@/lib/utils'
-import { ENGINE_ORDER, ENGINES, type EngineId } from '@/sim/parts'
+import { BOOSTERS, ENGINE_ORDER, ENGINES, SLOTS, type EngineId } from '@/sim/parts'
 import { currentAct, currentSiteId, useApp } from '@/store/app'
 import { stagingSnapshot } from '@/game/landingPlan'
 import { useDesign, useDesignDerived, type DesignPart } from '@/store/design'
@@ -52,7 +52,8 @@ export function StackCard() {
         <Badge>Stowed</Badge>
       </StackRow>
 
-      {d.spec.kick && <KickRow />}
+      {/* Builder: a biprop tug flies in the kick motor's slot. */}
+      {d.spec.kick && (d.spec.config.tug ? <TugRow /> : <KickRow />)}
 
       <StageRow stage="s2" label="Stage 2" tone="blue" dv={d.byStage.s2.dv} fuelKg={d.spec.s2.fuelMass} fixed={d.upperFuelFixed} />
       {d.upperOnly && d.upperFuelFixed !== null ? (
@@ -63,7 +64,7 @@ export function StackCard() {
 
       <StackRow part="boosters" className="flex flex-col gap-2 p-3">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold">Boosters · Solid</span>
+          <span className="text-sm font-semibold">Boosters · {BOOSTERS[d.spec.config.boosterKind ?? 'standard'].name}</span>
           <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
             <Button size="icon-sm" aria-label="Fewer boosters" disabled={idx <= 0} onClick={() => setBoosters(BOOSTER_STEPS[idx - 1]!)}>
               <Minus />
@@ -75,7 +76,7 @@ export function StackCard() {
           </div>
         </div>
         <div className="flex justify-between text-xs text-muted">
-          <span>0, 2 or 4 · fixed fuel</span>
+          <span>0, 2 or 4 · {BOOSTERS[d.spec.config.boosterKind ?? 'standard'].throttle ? 'throttles' : 'fixed fuel'}</span>
           <span>Δv {fmtKms(d.byStage.boosters.dv)} km/s</span>
         </div>
       </StackRow>
@@ -469,5 +470,35 @@ function Stat({ label, value, warn }: { label: string; value: string; warn?: boo
         {value}
       </span>
     </div>
+  )
+}
+
+/** Builder: the biprop tug under the payload, its propellant load (it relights: carry what the burns need). */
+function TugRow() {
+  const d = useDesignDerived()
+  const fill = useDesign((s) => s.config.tug?.fuelFraction ?? 1)
+  const selected = useDesign((s) => s.selected === 'kick')
+  const setTugFuel = useDesign((s) => s.setTugFuel)
+  const tug = d.spec.kick!
+  const pct = Math.round(fill * 100)
+  return (
+    <StackRow part="kick" className="flex flex-col gap-2 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-semibold">Tug · Biprop</span>
+        <span className="text-xs text-muted">
+          {(tug.thrustVac / 1000).toFixed(0)} kN · Isp {tug.engine.ispVac} s · relights
+        </span>
+      </div>
+      <div className="flex items-center gap-2.5" onClick={(e) => e.stopPropagation()}>
+        <Slider aria-label="Tug propellant" value={[pct]} min={0} max={100} step={1} tone="ink" selected={selected} onValueChange={([v]) => setTugFuel((v ?? 0) / 100)} />
+        <span className="w-10 text-right text-sm">{pct}%</span>
+      </div>
+      <div className="flex justify-between text-xs text-muted">
+        <span>
+          Load {Math.round(tug.fuelMass).toLocaleString('en-US')} of {SLOTS.tug.capacity.toLocaleString('en-US')} kg
+        </span>
+        <span>Δv {fmtKms(d.byStage.kick.dv)} km/s</span>
+      </div>
+    </StackRow>
   )
 }
