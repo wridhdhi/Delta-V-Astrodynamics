@@ -14,6 +14,7 @@ import act5 from './levels/act5.json'
 import type { SensorSpec } from '@/sim/kalman'
 import act6 from './levels/act6.json'
 import act9 from './levels/act9.json'
+import act10 from './levels/act10.json'
 import { DEG, MU, OMEGA_EARTH, R_EARTH } from '@/sim/constants'
 import { biElliptic, circularSpeed, hohmannPlaneChange, needDeltaV, stateFromElements, visViva } from '@/sim/orbit'
 import type { SimEventType } from '@/sim/simulation'
@@ -650,7 +651,7 @@ function loadActs(files: ActFile[]) {
   return { sites, acts }
 }
 
-const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act9 as ActFile])
+const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act9 as ActFile, act10 as ActFile])
 
 export const ACTS: readonly Act[] = DATA.acts
 /** Every playable level, in campaign order. */

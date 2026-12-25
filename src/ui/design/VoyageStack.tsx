@@ -60,7 +60,7 @@ export function VoyageStack() {
         </div>
       )}
       <p className="px-1 text-xs text-muted">
-        The launcher left this stack in its parking orbit. The planner below picks the burns; Δv here is v_e ln(m₀/m_f) with v_e = Isp·g₀ ({G0} m/s²).
+        {dep?.engine.id === 'fusion' ? 'No launcher: the probe is already at the star.' : 'The launcher left this stack in its parking orbit.'} The planner below picks the burns; Δv here is v_e ln(m₀/m_f) with v_e = Isp·g₀ ({G0} m/s²).
       </p>
       <div className="mt-auto grid grid-cols-3 gap-2 border-t border-line pt-2.5">
         <Stat label="Mass" value={fmtTonnes(d.massKg)} />

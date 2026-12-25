@@ -25,6 +25,9 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
   // A voyage: distances about whichever body the conic is about, far out in Gm or AU.
   const vy = hud.voyage
   const dist = (m: number) => (vy && Math.abs(m) >= 1e9 ? fmtVoyageDistance(m) : `${fmtFixed(m / 1000, 1)} km`)
+  // Act X: about the barycentre of two stars, where no body is: radii from it, not altitudes.
+  const bary = hud.field?.level === 'X' ? hud.field.distance.m - hud.alt : null
+  const apsis = (alt: number) => (bary === null ? dist(alt) : fmtVoyageDistance(alt + bary))
 
   if (hud.entry && (hud.entry.inAir || hud.entry.splashed || hud.entry.peakG > 0)) return <EntryTelemetry hud={hud} />
   if (hud.landing) return <BoosterTelemetry hud={hud} />
@@ -34,20 +37,20 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
     <section className="flex h-[400px] flex-col gap-3 p-4" aria-label="Telemetry">
       <div className="flex items-center justify-between">
         <h2 className="text-md font-semibold">Telemetry</h2>
-        <span className="text-xs text-muted">{vy ? `About ${vy.bodyName}` : 'ECI'} · last 60 s</span>
+        <span className="text-xs text-muted">{vy ? `About ${vy.bodyName}` : bary !== null ? 'Barycentric' : 'ECI'} · last 60 s</span>
       </div>
 
       <div className="grid grid-cols-2 gap-x-3.5 gap-y-3">
-        <Cell label="Altitude" value={dist(hud.alt)}>
+        <Cell label={bary !== null ? 'From barycentre' : 'Altitude'} value={apsis(hud.alt)}>
           <Sparkline values={h.alt} />
         </Cell>
         <Cell label="Velocity" value={`${fmtKms(hud.speed)} km/s`}>
           <Sparkline values={h.speed} />
         </Cell>
-        <Cell label="Apoapsis" value={escape ? (vy ? 'hyperbolic' : 'escape') : dist(hud.apAlt)}>
+        <Cell label="Apoapsis" value={escape ? (vy || bary !== null ? 'hyperbolic' : 'escape') : apsis(hud.apAlt)}>
           <Sparkline values={h.ap.map((v) => Math.max(0, v))} target={targetKm} />
         </Cell>
-        <Cell label="Periapsis" value={subOrbital ? (vy ? 'impact' : 'sub-orbital') : dist(hud.peAlt)} muted={subOrbital}>
+        <Cell label="Periapsis" value={subOrbital ? (vy ? 'impact' : 'sub-orbital') : apsis(hud.peAlt)} muted={subOrbital}>
           <Sparkline values={h.pe.map((v) => Math.max(0, v))} target={subOrbital ? undefined : targetKm} />
         </Cell>
         {orbitZoom ? (
@@ -75,6 +78,8 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
         )}
       </div>
 
+      {/* Act X: thrust off the velocity is the plan there (Lambert departures), not a steering loss. */}
+      {bary === null && (
       <div className="flex flex-col gap-2 border-t border-line pt-3">
         <div className="flex justify-between">
           <span className="hud-label">
@@ -90,6 +95,7 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
           <LossRow label="Steering" value={hud.losses.steering} limit={limit} fmt={fmtLoss} />
         </div>
       </div>
+      )}
     </section>
   )
 }

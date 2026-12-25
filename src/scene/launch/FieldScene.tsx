@@ -6,7 +6,8 @@
  * Lagrange points, the zero-velocity curves at the craft's current Jacobi
  * constant, the reference halo, the path flown and an arrow to the Sun. The
  * rotating frame is display only: the sim integrates the inertial state.
- * Act X is drawn in the barycentric inertial frame (units of AU): the stars
+ * Act X is drawn in the barycentric inertial frame (units of the binary's
+ * semi-major axis a_b): the stars
  * (and the planet), the critical-radius ring, the chosen orbit and the path.
  *
  * Every shape comes from FieldFlight.scene() (game/threeBody.ts,
@@ -41,7 +42,7 @@ const frame: { data: FieldSceneData | null; centre: [number, number, number] } =
 function halfHeight(d: FieldSceneData, z: number): number {
   const rotating = d.frame === 'rotating'
   const lo = rotating ? 0.02 : 0.05
-  const hi = rotating ? 5 : 12
+  const hi = rotating ? 5 : 40
   const f = Math.min(1, Math.max(0, z / ZOOM_MAX))
   return Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * f)
 }
@@ -102,9 +103,11 @@ function FieldRig() {
       view.up[i] = u[i]!
       view.back[i] = b[i]!
     }
-    // Centred on the barycentre while the craft is well inside the view; on the craft once it would leave it.
+    // Centred on the barycentre while the craft is well inside the view; on the craft once it would leave it
+    // (Act X: the stars stay in view as long as the craft does).
     const p = d.craft
-    const near = smoothstep(0.35 * view.H, 0.75 * view.H, Math.hypot(p[0], p[1], p[2]))
+    const [c0, c1] = d.frame === 'rotating' ? [0.35, 0.75] : [0.7, 0.95]
+    const near = smoothstep(c0 * view.H, c1 * view.H, Math.hypot(p[0], p[1], p[2]))
     for (let i = 0; i < 3; i++) {
       frame.centre[i] = p[i]! * near
       view.anchor[i] = frame.centre[i]!

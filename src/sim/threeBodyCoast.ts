@@ -121,6 +121,7 @@ export class NBodyField implements CoastModel {
   private readonly coastOde: Dopri5
   private readonly coastF: ReturnType<typeof nbodyDerivs>
   private readonly budget: number
+  private readonly onStep: ((t: number, y: Float64Array) => void) | null
   /** Radii of the bodies, m (contact checks). */
   readonly radii: Float64Array
   lastSteps = 0
@@ -137,6 +138,7 @@ export class NBodyField implements CoastModel {
     this.coastOde = new Dopri5(this.coastY.length, { rtol: opts.rtol ?? 1e-11, atol: opts.atol ?? 1e-3, maxSteps: 1e7 })
     this.coastF = nbodyDerivs(this.coastSys)
     this.budget = opts.budget ?? 4_000
+    this.onStep = opts.onStep ?? null
   }
 
   get count(): number {
@@ -220,6 +222,8 @@ export class NBodyField implements CoastModel {
     while (tt < t1 && k < this.budget) {
       tt = this.coastOde.step(this.coastF, tt, y, t1)
       k++
+      // The craft's own state (r, v) after each accepted step.
+      if (this.onStep) this.onStep(tt, y.subarray(n, n + 6))
     }
     this.lastSteps = k
     this.y.set(y.subarray(0, n))

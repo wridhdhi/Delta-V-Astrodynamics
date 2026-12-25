@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { fieldPreview, type FieldChoice, type FieldPreview } from '@/game/fieldFlight'
 import { getLevel, type LevelMeta } from '@/game/levels'
+import { captureAbOf, targetAbOf, tofDaysOf } from '@/game/nbodyLevel'
 import { captureArc, WSB_ARCS } from '@/game/threeBody'
 import { useApp } from '@/store/app'
 import { useDesign, useDesignDerived, usePlanChoice } from '@/store/design'
@@ -136,9 +137,34 @@ function CaptureControl({ level, choice, commit }: CtlProps) {
   )
 }
 
-/** Act X controls (filled in with the n-body levels). */
-function NBodyControls(_props: CtlProps) {
+/** Act X: 10.2 the capture radius; 10.3 the target radius and the time of flight (one row). */
+function NBodyControls({ level, choice, commit }: CtlProps) {
+  const nb = level.nbody
+  if (nb?.kind === 'binary') return <CaptureRadiusControl level={level} choice={choice} commit={commit} />
+  if (nb?.kind === 'galaxy') return <TransferControl level={level} choice={choice} commit={commit} />
   return null
+}
+
+function CaptureRadiusControl({ level, choice, commit }: CtlProps) {
+  const spec = level.nbody!
+  const c = spec.capture!
+  const [draft, setDraft] = useDraft(captureAbOf(spec, choice))
+  return <SliderRow label={`Capture at ${draft.toFixed(1)} a_b`} aria="Capture radius" value={draft} min={c.minAb} max={c.maxAb} step={c.stepAb} right={`a_b = ${spec.system.aAu} AU`} onDraft={setDraft} onCommit={(x) => commit({ captureAb: x })} />
+}
+
+function TransferControl({ level, choice, commit }: CtlProps) {
+  const spec = level.nbody!
+  const t = spec.transfer!
+  const [ab, setAb] = useDraft(targetAbOf(spec, choice))
+  const [days, setDays] = useDraft(tofDaysOf(spec, choice))
+  return (
+    <div className="flex items-center gap-3">
+      <span className="w-[86px] shrink-0 text-sm tabular-nums">To {ab.toFixed(1)} a_b</span>
+      <Slider aria-label="Target radius" value={[ab]} min={t.minAb} max={t.maxAb} step={t.stepAb} tone="ink" onValueChange={([x]) => x !== undefined && setAb(x)} onValueCommit={([x]) => x !== undefined && commit({ targetAb: x })} />
+      <span className="w-[64px] shrink-0 text-right text-sm tabular-nums">in {days} d</span>
+      <Slider aria-label="Time of flight" value={[days]} min={t.minDays} max={t.maxDays} step={1} tone="ink" onValueChange={([x]) => x !== undefined && setDays(x)} onValueCommit={([x]) => x !== undefined && commit({ tofDays: x })} />
+    </div>
+  )
 }
 
 const PLOT = 112

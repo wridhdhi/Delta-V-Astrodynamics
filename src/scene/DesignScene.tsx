@@ -36,9 +36,9 @@ export function DesignScene() {
       }
     : config.payloadId === 'probe'
     ? {
-        payload: { title: 'Pathfinder probe · in parking orbit', sub: '1.5 t dry · shown 3× size' },
+        payload: { title: config.departure?.engineId === 'fusion' ? 'Pathfinder probe · at another star' : 'Pathfinder probe · in parking orbit', sub: '1.5 t dry · shown 3× size' },
         kick: config.departure
-          ? { title: 'Departure stage', sub: `${ENGINES[config.departure.engineId].name} · ${Math.round(config.departure.fuelFraction * SLOTS.departure.capacity).toLocaleString('en-US')} kg` }
+          ? { title: config.departure.engineId === 'fusion' ? 'Fusion stage · fiction' : 'Departure stage', sub: `${ENGINES[config.departure.engineId].name} · ${Math.round(config.departure.fuelFraction * SLOTS.departure.capacity).toLocaleString('en-US')} kg` }
           : { title: 'Ion engine', sub: `${ENGINES.ion.thrustVac} N · ${SLOTS.ion.capacity} kg xenon` },
       }
     : config.sat

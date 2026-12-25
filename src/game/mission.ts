@@ -366,7 +366,7 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   },
   unstable: {
     title: 'Unstable orbit',
-    text: 'The 300-period preview loses this orbit: the binary kicks it out or into a star. Around a binary, only orbits beyond about the Holman–Wiegert radius survive.',
+    text: 'The orbit did not hold: each swing of the two stars kicked it, the kicks added up, and its eccentricity passed the limit. Around a binary only orbits beyond the critical radius (about the Holman–Wiegert radius) keep their shape.',
   },
   'star-impact': {
     title: 'Into a star',

@@ -62,6 +62,8 @@ export interface GalaxyGoal {
   eMax: number
   /** Days of slack after the planned arrival. */
   slackDays: number
+  /** Binary periods the orbit must then hold. */
+  holdPeriods: number
 }
 
 export type FieldGoal = LibrationGoal | StationGoal | LunarOrbitGoal | CircumbinaryGoal | GalaxyGoal
