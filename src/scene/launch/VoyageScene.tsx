@@ -16,9 +16,12 @@
  * Sun: the inner planets, then out past Jupiter). The level opens at the
  * first stop that holds the craft. The view centres on the central body
  * while the vehicle is well inside the view, half way between them a little
- * farther out, else on the vehicle. Positions are taken relative to that
- * centre in float64 before they reach the GPU. About 15 draw calls plus the
- * vehicle model.
+ * farther out, else on the vehicle. "Altitude ×5" stretches heights above
+ * the central body as the Earth view does (eased with zoom, none about the
+ * Sun), so a low parking orbit, its path and the craft stand clear of the
+ * limb; the HUD keeps the sim's numbers. Positions are taken relative to
+ * that centre in float64 before they reach the GPU. About 15 draw calls plus
+ * the vehicle model.
  */
 import { useEffect, useMemo, useRef } from 'react'
 import { Html, OrthographicCamera } from '@react-three/drei'
@@ -32,15 +35,16 @@ import { DEG } from '@/sim/constants'
 import { cross3, normalize3, rotateAxis3, vec3, type Vec3 } from '@/sim/vec3'
 import { useFlight } from '@/store/flight'
 import { accent, text } from '@/styles/tokens'
+import { placeBodyName } from './bodyLabels'
 import { CraftOverlay } from './CraftOverlay'
-import { setCraftView } from './craftView'
+import { setCraftView, stretchFactor } from './craftView'
 import { DynamicLine } from './DynamicLine'
 import { cameras, lightFromCamera } from './frames'
 import { Globe, globeKind } from './Globe'
 import { FlightDriver } from './LaunchRig'
 import { Sky } from './Sky'
 import { useSkyDark } from './skyState'
-import { PRIORITY_CAMERA, smoothstep, USER_EL_MAX, view } from './view'
+import { PRIORITY_CAMERA, putStretched, putStretchedPath, setStretchBody, smoothstep, stretchPoint, USER_EL_MAX, view } from './view'
 import { stopHalfHeight, voyageStops } from './zoomStops'
 
 /** Points on the vehicle's predicted conic, on each body's orbit, on an SOI circle. */
@@ -70,6 +74,7 @@ export function VoyageScene() {
 
 /** Where the view is centred this frame, about the central body (float64, m). */
 const centre: Vec3 = [0, 0, 0]
+const ORIGIN: Readonly<Vec3> = [0, 0, 0]
 
 /** Camera: looks down the ecliptic pole (turned by the user's drag), centred between vehicle and body. */
 export function VoyageRig() {
@@ -100,7 +105,9 @@ export function VoyageRig() {
     view.z += (st.zoomTarget - view.z) * (1 - Math.exp(-delta * 7))
     if (Math.abs(st.zoomTarget - view.z) < 1e-4) view.z = st.zoomTarget
     const body = sess.sim.state.body
-    view.k = 1
+    // Heights above the central body drawn taller, eased with zoom as in the Earth view (none about the Sun).
+    view.k = globeKind(body) === 'star' ? 1 : stretchFactor()
+    setStretchBody(ORIGIN, BODIES[body].radius)
     view.H = stopHalfHeight(voyageStops(body), view.z)
     view.widthPx = width
     view.heightPx = height
@@ -139,11 +146,12 @@ export function VoyageRig() {
     // Centred on the central body while the vehicle is well inside the view, half way between them a
     // little farther out (both in view), on the vehicle once it is far away; lifted above the dock.
     const r = sess.sim.state.r
-    const d = Math.hypot(r[0], r[1], r[2])
+    stretchPoint(r, s.x)
+    const d = Math.hypot(s.x[0], s.x[1], s.x[2])
     const w = 0.5 * smoothstep(0.6 * view.H, 1.0 * view.H, d) + 0.5 * smoothstep(1.6 * view.H, 2.6 * view.H, d)
     const lift = FOCUS_LIFT_PX * view.mPerPx
     for (let i = 0; i < 3; i++) {
-      centre[i] = r[i]! * w
+      centre[i] = s.x[i]! * w
       view.anchor[i] = centre[i]! - view.up[i]! * lift
     }
     // The central body hides the craft; the frame is the sim's own (no turn).
@@ -191,10 +199,11 @@ export function BodiesLayer() {
   const target = sess?.level.voyage?.target
   const globes = useMemo(() => ids.map((id) => new Globe({ kind: globeKind(id), color: BODIES[id].color })), [ids])
   const labels = useRef<(THREE.Group | null)[]>([])
+  const names = useRef<(HTMLSpanElement | null)[]>([])
   const rings = useMemo(() => ids.map((id) => new DynamicLine(RING_POINTS + 1, { color: id === target ? accent.blue : text.muted, width: 1, opacity: 0.6, dash: [4, 4] })), [ids, target])
   const orbits = useMemo(() => ids.map(() => new DynamicLine(ORBIT_POINTS + 1, { color: text.muted, width: 1, opacity: 0.45 })), [ids])
   const buf = useMemo(
-    () => ({ ring: new Float64Array((RING_POINTS + 1) * 3), orbit: new Float64Array((ORBIT_POINTS + 1) * 3), p: vec3(), c: vec3(), sun: vec3(), L: vec3() }),
+    () => ({ ring: new Float64Array((RING_POINTS + 1) * 3), orbit: new Float64Array((ORBIT_POINTS + 1) * 3), p: vec3(), v: vec3(), c: vec3(), at: vec3(), sun: vec3(), L: vec3() }),
     [],
   )
   useEffect(
@@ -216,7 +225,7 @@ export function BodiesLayer() {
     if (hasSun) bodyState('sun', central, t, buf.sun)
     ids.forEach((id, k) => {
       const b = BODIES[id]
-      const at = id === central ? [0, 0, 0] : bodyState(id, central, t).r
+      const at: Vec3 = id === central ? [0, 0, 0] : stretchPoint(bodyState(id, central, t).r, buf.at)
       for (let j = 0; j < 3; j++) buf.c[j] = at[j]! - view.anchor[j]!
       // Lit from the Sun, turned a little toward the viewer so the lit side reads from above the ecliptic.
       let light: Vec3 | null = null
@@ -230,10 +239,10 @@ export function BodiesLayer() {
       g.update({ c: buf.c, R: b.radius, unitM: 1, light, spin: (b.rotationRate * s.t) % (2 * Math.PI) }, state.camera, state.size.width, state.size.height)
       const lbl = labels.current[k]
       if (lbl) {
-        // Above and to the right of the limb, clear of a neighbour beside it (the binary).
-        const off = 0.72 * g.drawnR + 3 * view.mPerPx
-        for (let j = 0; j < 3; j++) buf.c[j] = buf.c[j]! + (view.right[j]! + view.up[j]!) * off
+        // Above and to the right of the limb (clear of a neighbour beside it: the binary), or the first
+        // other corner clear of the craft's rings and labels; no text when none is.
         lbl.position.set(buf.c[0], buf.c[1], buf.c[2])
+        placeBodyName(names.current[k] ?? null, buf.c, g.drawnR)
       }
       // SOI circle in the view plane, about the body (not the Sun's: it has none).
       if (Number.isFinite(b.soi) && b.soi > 30 * view.mPerPx) {
@@ -250,8 +259,9 @@ export function BodiesLayer() {
         const n = ORBIT_POINTS
         const T = 2 * Math.PI * Math.sqrt(Math.pow(b.orbit.a, 3) / BODIES[central].mu)
         for (let i = 0; i <= n; i++) {
-          const ok = propagateConic(st.r, st.v, (T * i) / n, BODIES[central].mu, buf.p, [0, 0, 0])
-          for (let j = 0; j < 3; j++) buf.orbit[3 * i + j] = (ok ? buf.p[j]! : at[j]!) - view.anchor[j]!
+          const ok = propagateConic(st.r, st.v, (T * i) / n, BODIES[central].mu, buf.p, buf.v)
+          if (ok) putStretched(buf.orbit, i, buf.p[0], buf.p[1], buf.p[2])
+          else for (let j = 0; j < 3; j++) buf.orbit[3 * i + j] = at[j]! - view.anchor[j]!
         }
         orbits[k]!.set(buf.orbit, n + 1, view.mPerPx, view.widthPx, view.heightPx)
       } else orbits[k]!.hide()
@@ -270,7 +280,12 @@ export function BodiesLayer() {
             labels.current[k] = gr
           }}
         >
-          <BodyName name={BODIES[id].name} />
+          <BodyName
+            name={BODIES[id].name}
+            nameRef={(el) => {
+              names.current[k] = el
+            }}
+          />
         </group>
       ))}
       {rings.map((l, k) => (
@@ -283,12 +298,21 @@ export function BodiesLayer() {
   )
 }
 
-/** A body's name beside it (light text on the dark sky, a halo on the light one). */
-export function BodyName({ name }: { name: string }) {
+/**
+ * A body's name beside it (light text on the dark sky, a halo on the light
+ * one). The Html sits at the disc's centre; placeBodyName moves the name to
+ * a corner and sets data-compact (no text) when it would cover the craft's rings.
+ */
+export function BodyName({ name, nameRef }: { name: string; nameRef?: (el: HTMLSpanElement | null) => void }) {
   const dark = useSkyDark((s) => s.dark)
   return (
-    <Html zIndexRange={[4, 0]} style={{ pointerEvents: 'none', transform: 'translateY(-100%)' }}>
-      <span className={`select-none whitespace-nowrap pl-1 font-sans text-[11px] font-medium ${dark ? 'text-on-dark-muted' : 'text-muted [text-shadow:0_0_3px_#fff]'}`}>{name}</span>
+    <Html zIndexRange={[4, 0]} style={{ pointerEvents: 'none' }}>
+      <span
+        ref={nameRef}
+        className={`block select-none whitespace-nowrap font-sans text-[11px] font-medium data-[compact=true]:invisible ${dark ? 'text-on-dark-muted' : 'text-muted [text-shadow:0_0_3px_#fff]'}`}
+      >
+        {name}
+      </span>
     </Html>
   )
 }
@@ -325,7 +349,7 @@ export function VehicleLayer() {
         if (!propagateConic(s.r, s.v, (span * i) / CONIC_POINTS, mu, buf.p, buf.v)) break
         const rr = Math.hypot(buf.p[0], buf.p[1], buf.p[2])
         if (rr > limit || rr < B.radius) break
-        for (let j = 0; j < 3; j++) buf.c[3 * n + j] = buf.p[j]! - view.anchor[j]!
+        putStretched(buf.c, n, buf.p[0], buf.p[1], buf.p[2])
         n++
       }
     }
@@ -333,11 +357,8 @@ export function VehicleLayer() {
     else conic.hide()
     // The path flown (in the current central body's frame since the last switch).
     const path = sess.path
-    const m = Math.min(path.count, 8191)
-    const first = path.count - m
-    for (let i = 0; i < m; i++) for (let j = 0; j < 3; j++) buf.t[3 * i + j] = path.points[3 * (first + i) + j]! - view.anchor[j]!
-    for (let j = 0; j < 3; j++) buf.t[3 * m + j] = s.r[j]! - view.anchor[j]!
-    trail.set(buf.t, m + 1, view.mPerPx, view.widthPx, view.heightPx)
+    const m = putStretchedPath(path.points, 0, path.count, s.r, buf.t)
+    trail.set(buf.t, m, view.mPerPx, view.widthPx, view.heightPx)
   })
 
   return (

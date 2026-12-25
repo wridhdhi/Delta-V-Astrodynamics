@@ -28,7 +28,7 @@ export function HeavyScene() {
       <VoyageRig />
       <BodiesLayer />
       <VehicleLayer />
-      <CraftOverlay />
+      <CraftOverlay inset />
       <StackInset />
     </>
   )

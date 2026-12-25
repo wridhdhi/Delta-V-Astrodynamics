@@ -10,7 +10,7 @@
  * The camera is orthographic; `right`, `up` and `back` are its axes in the
  * display frame (back points from the scene toward the viewer).
  */
-import type { Vec3 } from '@/sim/vec3'
+import { cross3, dot3, type Quat, type Vec3 } from '@/sim/vec3'
 import { R_EARTH } from '@/sim/constants'
 import { DIM } from '../rocketGeometry'
 
@@ -150,6 +150,13 @@ export interface LaunchView {
   spin: number
   /** The rotating frame's rate about z, rad/s (0 when the display frame is inertial). */
   spinRate: number
+  /**
+   * "Altitude ×k": the body whose heights are stretched (display-frame centre
+   * and radius; the Earth at the origin in the Earth Launch view), and the
+   * craft's true place in the display frame, before the stretch.
+   */
+  stretch: { c: Vec3; R: number }
+  craftTrue: Vec3
   ready: boolean
 }
 
@@ -176,6 +183,8 @@ export const view: LaunchView = {
   body: { c: [0, 0, 0], R: R_EARTH },
   spin: 0,
   spinRate: 0,
+  stretch: { c: [0, 0, 0], R: R_EARTH },
+  craftTrue: [0, 0, 0],
   ready: false,
 }
 
@@ -212,7 +221,7 @@ export function screenAngle(d: Readonly<Vec3>): number {
   return Math.atan2(sy, sx)
 }
 
-/** The Earth Launch view: the Earth at the display origin, no frame turn. */
+/** The Earth Launch view: the Earth at the display origin, no frame turn; heights stretched about the Earth. */
 export function resetViewBody() {
   view.body.c[0] = 0
   view.body.c[1] = 0
@@ -220,6 +229,149 @@ export function resetViewBody() {
   view.body.R = R_EARTH
   view.spin = 0
   view.spinRate = 0
+  setStretchBody(view.body.c, R_EARTH)
+}
+
+/** The body the heights are stretched about this frame (display frame). */
+export function setStretchBody(c: Readonly<Vec3>, R: number) {
+  view.stretch.c[0] = c[0]
+  view.stretch.c[1] = c[1]
+  view.stretch.c[2] = c[2]
+  view.stretch.R = R
+}
+
+/**
+ * "Altitude ×k" about `view.stretch` (display only): a display point with its
+ * height above that body drawn `view.k` times taller (in place allowed). The
+ * same mapping as game/flightMath toDisplay, about any body.
+ */
+export function stretchPoint(p: Readonly<Vec3>, out: Vec3): Vec3 {
+  const c = view.stretch.c
+  const x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2]
+  const r = Math.hypot(x, y, z)
+  const h = r - view.stretch.R
+  const f = view.k !== 1 && h > 0 ? (view.stretch.R + view.k * h) / r : 1
+  out[0] = c[0] + x * f
+  out[1] = c[1] + y * f
+  out[2] = c[2] + z * f
+  return out
+}
+
+/** stretchPoint on (x, y, z), written relative to the anchor (world) into `out` at point `i`. */
+export function putStretched(out: Float64Array, i: number, x: number, y: number, z: number) {
+  const c = view.stretch.c
+  const dx = x - c[0], dy = y - c[1], dz = z - c[2]
+  const r = Math.hypot(dx, dy, dz)
+  const h = r - view.stretch.R
+  const f = view.k !== 1 && h > 0 ? (view.stretch.R + view.k * h) / r : 1
+  out[3 * i] = c[0] + dx * f - view.anchor[0]
+  out[3 * i + 1] = c[1] + dy * f - view.anchor[1]
+  out[3 * i + 2] = c[2] + dz * f - view.anchor[2]
+}
+
+/** While heights are stretched, a drawn path steps at most this far about the stretch body, rad. */
+const PATH_STEP = 0.04
+/** At most this many points are added between two samples of a path. */
+const PATH_SPLIT_MAX = 48
+const pa: Vec3 = [0, 0, 0]
+const pb: Vec3 = [0, 0, 0]
+
+/**
+ * A path written stretched (putStretched) into `out`, relative to the anchor:
+ * points `first`..`first + n - 1` of `src` (xyz, display frame), then `tail`
+ * (the craft) when given. While heights are stretched, neighbours far apart
+ * about the stretch body are joined by points interpolated in angle and
+ * height about it, so a path sampled sparsely on a low orbit draws as an arc
+ * above the limb rather than a chord through the body. Keeps the newest
+ * points when `out` fills. Returns the number of points written.
+ */
+export function putStretchedPath(src: ArrayLike<number>, first: number, n: number, tail: Readonly<Vec3> | null, out: Float64Array): number {
+  const cap = Math.floor(out.length / 3)
+  const total = n + (tail ? 1 : 0)
+  if (total === 0 || cap === 0) return 0
+  const c = view.stretch.c
+  const split = view.k !== 1
+  const load = (i: number, o: Vec3) => {
+    if (i < n) {
+      const k = 3 * (first + i)
+      o[0] = src[k]! - c[0]
+      o[1] = src[k + 1]! - c[1]
+      o[2] = src[k + 2]! - c[2]
+    } else if (tail) {
+      o[0] = tail[0] - c[0]
+      o[1] = tail[1] - c[1]
+      o[2] = tail[2] - c[2]
+    }
+  }
+  let w = cap
+  let prev = pb
+  let cur = pa
+  load(total - 1, prev)
+  putStretched(out, --w, prev[0] + c[0], prev[1] + c[1], prev[2] + c[2])
+  for (let i = total - 2; i >= 0 && w > 0; i--) {
+    load(i, cur)
+    if (split) {
+      const ra = Math.hypot(cur[0], cur[1], cur[2])
+      const rb = Math.hypot(prev[0], prev[1], prev[2])
+      const cos = ra > 0 && rb > 0 ? (cur[0] * prev[0] + cur[1] * prev[1] + cur[2] * prev[2]) / (ra * rb) : 1
+      const th = Math.acos(Math.min(1, Math.max(-1, cos)))
+      if (th > PATH_STEP && th < 3) {
+        const m = Math.min(PATH_SPLIT_MAX, Math.ceil(th / PATH_STEP))
+        const sn = Math.sin(th)
+        // From the newer sample back toward the older one: direction slerped, radius linear.
+        for (let j = m - 1; j >= 1 && w > 0; j--) {
+          const t = j / m
+          const fa = Math.sin((1 - t) * th) / sn / ra
+          const fb = Math.sin(t * th) / sn / rb
+          const r = ra + (rb - ra) * t
+          putStretched(out, --w, c[0] + (cur[0] * fa + prev[0] * fb) * r, c[1] + (cur[1] * fa + prev[1] * fb) * r, c[2] + (cur[2] * fa + prev[2] * fb) * r)
+        }
+      }
+    }
+    if (w > 0) putStretched(out, --w, cur[0] + c[0], cur[1] + c[1], cur[2] + c[2])
+    const t = prev
+    prev = cur
+    cur = t
+  }
+  if (w > 0) out.copyWithin(0, 3 * w, 3 * cap)
+  return cap - w
+}
+
+/**
+ * A display-frame direction at the craft carried through stretchPoint (its
+ * Jacobian at `view.craftTrue`): the radial part is stretched k times more
+ * than the horizontal part. Unit (in place allowed). About the Earth this is
+ * game/flightMath directionToDisplay.
+ */
+export function stretchDirection(d: Readonly<Vec3>, out: Vec3): Vec3 {
+  const c = view.stretch.c, R = view.stretch.R, k = view.k
+  const px = view.craftTrue[0] - c[0], py = view.craftTrue[1] - c[1], pz = view.craftTrue[2] - c[2]
+  const r = Math.hypot(px, py, pz) || 1
+  const ux = px / r, uy = py / r, uz = pz / r
+  const radial = d[0] * ux + d[1] * uy + d[2] * uz
+  const kr = r > R ? k : 1
+  const kt = r > R ? (R + k * (r - R)) / r : 1
+  const ox = (d[0] - radial * ux) * kt + radial * ux * kr
+  const oy = (d[1] - radial * uy) * kt + radial * uy * kr
+  const oz = (d[2] - radial * uz) * kt + radial * uz * kr
+  const len = Math.hypot(ox, oy, oz) || 1
+  out[0] = ox / len
+  out[1] = oy / len
+  out[2] = oz / len
+  return out
+}
+
+/** The shortest rotation taking unit vector a onto unit vector b, [w, x, y, z]. */
+export function rotationBetween(a: Readonly<Vec3>, b: Readonly<Vec3>, out: Quat): Quat {
+  const c = cross3(a, b)
+  const w = 1 + dot3(a, b)
+  if (w < 1e-9) {
+    out[0] = 1; out[1] = 0; out[2] = 0; out[3] = 0
+    return out
+  }
+  const l = Math.hypot(w, c[0], c[1], c[2])
+  out[0] = w / l; out[1] = c[0] / l; out[2] = c[1] / l; out[3] = c[2] / l
+  return out
 }
 
 /** Turn an inertial direction into the display frame by `view.spin` about z (in place allowed). */

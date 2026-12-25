@@ -15,7 +15,7 @@ import * as THREE from 'three'
 import { useFlight } from '@/store/flight'
 import { AttitudeRings } from './AttitudeRings'
 import { copyMainCamera, lightFromCamera } from './frames'
-import { labelWidth, placeLabel } from './labels'
+import { craftMarks, labelWidth, placeLabel, placeReadout } from './labels'
 import { RocketModel } from './RocketModel'
 import { behindPlanet, displayToScreen, HUD_FRAME, RENDER_OVERLAY, ringRadius, view } from './view'
 
@@ -53,14 +53,16 @@ function FlyingCraft() {
 }
 
 /** The craft pill beside the rings and the attitude readout under them. */
-function CraftLabels({ pill }: { pill: boolean }) {
+function CraftLabels({ pill, inset }: { pill: boolean; inset: boolean }) {
   const size = useThree((s) => s.size)
   const buf = useRef<[number, number]>([0, 0])
+  const rbuf = useRef<[number, number]>([0, 0])
   useFrame(() => {
     const sess = useFlight.getState().session
     if (!sess || !view.ready) {
       placeLabel('rocket', false)
       placeLabel('attitude', false)
+      craftMarks.on = false
       return
     }
     const p = displayToScreen(view.centre, buf.current)
@@ -71,7 +73,19 @@ function CraftLabels({ pill }: { pill: boolean }) {
     const w = pill && on ? labelWidth('rocket') : 0
     if (x + w > size.width - HUD_FRAME.side - 8 && p[0] - ring * 0.5 - 14 - w > HUD_FRAME.side) x = p[0] - ring * 0.5 - 14 - w
     placeLabel('rocket', pill && on, x, p[1] + ring * 0.2)
-    placeLabel('attitude', on, p[0], p[1] + ring * 0.5 + 10)
+    // Under the rings; above them, or beside the inset, when the stack inset (10.1) would cover it.
+    const rw = on ? labelWidth('attitude') : 0
+    const ro = placeReadout(p[0], p[1] + ring * 0.5 + 10, p[1] - ring * 0.5 - 30, rw, inset, rbuf.current)
+    placeLabel('attitude', on, ro[0], ro[1])
+    // What these cover, for the body names to keep clear of (pill 22 px tall, readout about 20).
+    craftMarks.on = on
+    craftMarks.cx = p[0]
+    craftMarks.cy = p[1]
+    craftMarks.r = ring * 0.5 + 6
+    const [pb, rb] = craftMarks.boxes as [[number, number, number, number], [number, number, number, number]]
+    const y = p[1] + ring * 0.2
+    pb[0] = x; pb[1] = y; pb[2] = x + w; pb[3] = y + 22
+    rb[0] = ro[0] - rw / 2; rb[1] = ro[1]; rb[2] = ro[0] + rw / 2; rb[3] = ro[1] + 20
   })
   return null
 }
@@ -81,13 +95,13 @@ function CraftLabels({ pill }: { pill: boolean }) {
  * and its labels. `children` join the same pass. Renders the main scene first
  * (the first Hud does): give any other inset a later priority.
  */
-export function CraftOverlay({ model = true, pill = true, children }: { model?: boolean; pill?: boolean; children?: ReactNode }) {
+export function CraftOverlay({ model = true, pill = true, inset = false, children }: { model?: boolean; pill?: boolean; inset?: boolean; children?: ReactNode }) {
   return (
     <Hud renderPriority={RENDER_OVERLAY}>
       <OverlayLights />
       {model && <FlyingCraft />}
       <AttitudeRings />
-      <CraftLabels pill={pill} />
+      <CraftLabels pill={pill} inset={inset} />
       {children}
     </Hud>
   )

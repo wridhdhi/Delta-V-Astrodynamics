@@ -19,6 +19,13 @@
  * level that starts in a low orbit opens at Orbit, one on a halo framed on
  * the halo, the rest at System.
  *
+ * In the rotating frame "Altitude ×5" stretches heights above the body
+ * nearest the craft as the Earth view does (eased with zoom, and off once the
+ * craft is a view height or two from that body, so nothing jumps when the
+ * nearest body changes): a low orbit, its path and the craft stand clear of
+ * the limb. Everything drawn goes through the same stretch; the HUD keeps
+ * the sim's numbers.
+ *
  * Every shape comes from FieldFlight.scene() (game/threeBody.ts,
  * game/nbodyLevel.ts). About 15 draw calls plus the vehicle model.
  */
@@ -35,15 +42,16 @@ import { EARTH_MOON } from '@/sim/cr3bp'
 import type { Vec3 } from '@/sim/vec3'
 import { useFlight } from '@/store/flight'
 import { accent, text } from '@/styles/tokens'
+import { placeBodyName } from './bodyLabels'
 import { CraftOverlay } from './CraftOverlay'
-import { setCraftView } from './craftView'
+import { setCraftView, stretchFactor } from './craftView'
 import { DynamicLine } from './DynamicLine'
 import { cameras, lightFromCamera } from './frames'
 import { Globe, type GlobeKind } from './Globe'
 import { FlightDriver } from './LaunchRig'
 import { Sky } from './Sky'
 import { BodyName } from './VoyageScene'
-import { PRIORITY_CAMERA, smoothstep, spinToDisplay, STOP_HALF_HEIGHT, USER_EL_MAX, view } from './view'
+import { PRIORITY_CAMERA, putStretched, putStretchedPath, setStretchBody, smoothstep, spinToDisplay, STOP_HALF_HEIGHT, stretchPoint, USER_EL_MAX, view } from './view'
 import { stopHalfHeight, stopZoom, type Stops } from './zoomStops'
 
 const TRAIL_CAP = 8192
@@ -64,6 +72,8 @@ const ROTATING_RATE = 1 / EARTH_MOON.timeS
 const frame: { data: FieldSceneData | null; centre: [number, number, number] } = { data: null, centre: [0, 0, 0] }
 /** The point the view centres on before it moves toward the craft. */
 const base: Vec3 = [0, 0, 0]
+/** The craft's drawn place (after the altitude stretch). */
+const drawn: Vec3 = [0, 0, 0]
 
 /** A level's zoom stops (scene units), from its opening scene. */
 function fieldStops(d: FieldSceneData): Stops {
@@ -158,7 +168,6 @@ function FieldRig() {
     const { width, height } = state.size
     view.z += (st.zoomTarget - view.z) * (1 - Math.exp(-delta * 7))
     if (Math.abs(st.zoomTarget - view.z) < 1e-4) view.z = st.zoomTarget
-    view.k = 1
     view.H = stopHalfHeight(stops, view.z)
     view.widthPx = width
     view.heightPx = height
@@ -197,19 +206,23 @@ function FieldRig() {
         view.body.R = body.radius
       }
     }
+    // Heights above that body drawn taller (rotating frame), eased with zoom and off a view height or two out.
+    setStretchBody(view.body.c, view.body.R)
+    view.k = d.frame === 'rotating' ? stretchFactor(1 - smoothstep(view.H, 2 * view.H, best)) : 1
+    stretchPoint(p, drawn)
     // Centred on the barycentre, or on the body under the craft once that body is big in the view (a low
     // orbit); half way to the craft a little farther out, on the craft once it is far away. Lifted above the dock.
     const onBody = smoothstep(0.03 * view.H, 0.08 * view.H, view.body.R)
     let dist = 0
     for (let i = 0; i < 3; i++) {
       base[i] = view.body.c[i]! * onBody
-      dist += (p[i]! - base[i]!) ** 2
+      dist += (drawn[i]! - base[i]!) ** 2
     }
     dist = Math.sqrt(dist)
     const w = 0.5 * smoothstep(0.6 * view.H, 1.0 * view.H, dist) + 0.5 * smoothstep(1.6 * view.H, 2.6 * view.H, dist)
     const lift = FOCUS_LIFT_PX * view.mPerPx
     for (let i = 0; i < 3; i++) {
-      frame.centre[i] = base[i]! + (p[i]! - base[i]!) * w - u[i]! * lift
+      frame.centre[i] = base[i]! + (drawn[i]! - base[i]!) * w - u[i]! * lift
       view.anchor[i] = frame.centre[i]!
     }
     view.spin = frameSpin(sess, d)
@@ -253,6 +266,7 @@ function BodiesLayer() {
   }, [sess])
   const globes = useMemo(() => (data ? data.bodies.map((b, k) => new Globe({ kind: kindOf(data, k), color: b.color })) : []), [data])
   const labels = useRef<(THREE.Group | null)[]>([])
+  const names = useRef<(HTMLSpanElement | null)[]>([])
   const pts = useRef<(THREE.Group | null)[]>([])
   const cross = useMemo(() => new THREE.OctahedronGeometry(1, 0), [])
   const ptMat = useMemo(() => new THREE.MeshBasicMaterial({ color: text.muted }), [])
@@ -276,7 +290,8 @@ function BodiesLayer() {
     d.bodies.forEach((b, k) => {
       const g = globes[k]
       if (!g) return
-      for (let j = 0; j < 3; j++) buf.c[j] = b.p[j]! - c[j]!
+      stretchPoint(b.p, buf.c)
+      for (let j = 0; j < 3; j++) buf.c[j] = buf.c[j]! - c[j]!
       let light: Vec3 | null = null
       if (d.arrow) {
         for (let j = 0; j < 3; j++) buf.L[j] = d.arrow[j]! + 0.5 * view.back[j]!
@@ -291,16 +306,17 @@ function BodiesLayer() {
       g.update({ c: buf.c, R: b.radius, unitM: d.unitM, light, spin: 0 }, state.camera, state.size.width, state.size.height)
       const lbl = labels.current[k]
       if (lbl) {
-        // Above and to the right of the limb, clear of a neighbour beside it (the binary).
-        const off = 0.72 * g.drawnR + 3 * view.mPerPx
-        for (let j = 0; j < 3; j++) buf.c[j] = buf.c[j]! + (view.right[j]! + view.up[j]!) * off
+        // Above and to the right of the limb (clear of a neighbour beside it: the binary), or the first
+        // other corner clear of the craft's rings and labels; no text when none is.
         lbl.position.set(buf.c[0], buf.c[1], buf.c[2])
+        placeBodyName(names.current[k] ?? null, buf.c, g.drawnR)
       }
     })
     d.points.forEach((p, k) => {
       const g = pts.current[k]
       if (!g) return
-      g.position.set(p.p[0] - c[0], p.p[1] - c[1], p.p[2] - c[2])
+      stretchPoint(p.p, buf.c)
+      g.position.set(buf.c[0] - c[0], buf.c[1] - c[1], buf.c[2] - c[2])
       g.scale.setScalar(POINT_PX * view.mPerPx)
     })
   })
@@ -317,7 +333,12 @@ function BodiesLayer() {
             labels.current[k] = gr
           }}
         >
-          <BodyName name={b.name} />
+          <BodyName
+            name={b.name}
+            nameRef={(el) => {
+              names.current[k] = el
+            }}
+          />
         </group>
       ))}
       {points.map((p, k) => (
@@ -347,7 +368,7 @@ function LinesLayer() {
   const sunLabel = useRef<THREE.Group>(null)
   const sess = useFlight((st) => st.session)
   const hasSun = useMemo(() => Boolean(sess?.field?.scene().arrow), [sess])
-  const state = useMemo(() => ({ version: -1, buf: new Float64Array((GUIDE_CAP + 1) * 3), a: new Float64Array(6) }), [])
+  const state = useMemo(() => ({ version: -1, raw: null as Float32Array | null, stretched: false, buf: new Float64Array((GUIDE_CAP + 1) * 3), a: new Float64Array(6), p: [0, 0, 0] as Vec3 }), [])
   useEffect(
     () => () => {
       zvcGeo.dispose()
@@ -374,17 +395,41 @@ function LinesLayer() {
           pos[6 * i + 3] = d.zvc[4 * i + 2]!
           pos[6 * i + 4] = d.zvc[4 * i + 3]!
         }
+        state.raw = pos.slice()
+        state.stretched = false
         zvcGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
         zvcGeo.computeBoundingSphere()
         zvc.visible = true
-      } else zvc.visible = false
+      } else {
+        state.raw = null
+        zvc.visible = false
+      }
+    }
+    // While heights are stretched the curves go through the stretch too (a few thousand points, CPU).
+    const raw = state.raw
+    if (raw && zvc.visible && (view.k !== 1 || state.stretched)) {
+      const attr = zvcGeo.getAttribute('position') as THREE.BufferAttribute
+      const out = attr.array as Float32Array
+      for (let i = 0; i + 2 < raw.length; i += 3) {
+        state.p[0] = raw[i]!
+        state.p[1] = raw[i + 1]!
+        state.p[2] = raw[i + 2]!
+        stretchPoint(state.p, state.p)
+        out[i] = state.p[0]
+        out[i + 1] = state.p[1]
+        out[i + 2] = state.p[2]
+      }
+      attr.needsUpdate = true
+      zvcGeo.computeBoundingSphere()
+      state.stretched = view.k !== 1
     }
     zvc.position.set(-c[0], -c[1], -c[2])
     guides.forEach((g, k) => {
       const gd = d.guides[k]
       if (!gd) return g.hide()
       const n = Math.min(GUIDE_CAP, gd.points.length / 3)
-      for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) state.buf[3 * i + j] = gd.points[3 * i + j]! - c[j]!
+      const gp = gd.points
+      for (let i = 0; i < n; i++) putStretched(state.buf, i, gp[3 * i]!, gp[3 * i + 1]!, gp[3 * i + 2]!)
       let m = n
       if (gd.closed && n > 1) {
         for (let j = 0; j < 3; j++) state.buf[3 * n + j] = state.buf[j]!
@@ -396,7 +441,7 @@ function LinesLayer() {
     const lbl = sunLabel.current
     if (d.arrow) {
       const L = 0.2 * view.H
-      const p = d.craft
+      const p = view.centre
       for (let j = 0; j < 3; j++) {
         state.a[j] = p[j]! - c[j]!
         state.a[3 + j] = p[j]! - c[j]! + d.arrow[j]! * L
@@ -452,7 +497,6 @@ function CraftLayer() {
     const d = frame.data
     const sess = useFlight.getState().session
     if (!d || !view.ready || !sess) return
-    const c = frame.centre
     // The osculating conic about the Earth (the sim's frame in Act IX), while it stays well inside the Moon's distance.
     const e = d.bodies[0]
     const sim = sess.sim
@@ -464,18 +508,14 @@ function CraftLayer() {
       for (let i = 0; i <= CONIC_POINTS; i++) {
         if (!propagateConic(s.r, s.v, (T * i) / CONIC_POINTS, sim.env.mu, cb.p, cb.v)) break
         spinToDisplay(cb.p, cb.p)
-        for (let j = 0; j < 3; j++) cb.w[3 * n + j] = cb.p[j]! / d.unitM + e.p[j]! - c[j]!
+        putStretched(cb.w, n, cb.p[0] / d.unitM + e.p[0], cb.p[1] / d.unitM + e.p[1], cb.p[2] / d.unitM + e.p[2])
         n++
       }
       if (n > 1) conic.set(cb.w, n, view.mPerPx, view.widthPx, view.heightPx)
       else conic.hide()
     } else conic.hide()
-    const t = d.trail
-    const n = Math.min(TRAIL_CAP - 1, t.length / 3)
-    const off = t.length / 3 - n
-    for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) buf[3 * i + j] = t[3 * (off + i) + j]! - c[j]!
-    for (let j = 0; j < 3; j++) buf[3 * n + j] = d.craft[j]! - c[j]!
-    trail.set(buf, n + 1, view.mPerPx, view.widthPx, view.heightPx)
+    const n = putStretchedPath(d.trail, 0, Math.floor(d.trail.length / 3), d.craft, buf)
+    trail.set(buf, n, view.mPerPx, view.widthPx, view.heightPx)
   })
 
   return (

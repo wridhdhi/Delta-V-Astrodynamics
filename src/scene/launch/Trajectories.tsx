@@ -9,7 +9,7 @@ import { cross3, normalize3, reject3, vec3, type Vec3 } from '@/sim/vec3'
 import { useFlight } from '@/store/flight'
 import { accent, text } from '@/styles/tokens'
 import { DynamicLine } from './DynamicLine'
-import { placeLabel } from './labels'
+import { labelWidth, placeLabel, placeReadout } from './labels'
 import { sky } from './skyState'
 import { targetPlaneNormal } from './frames'
 import { behindPlanet, displayToScreen, HUD_FRAME, PIP, ringRadius, smoothstep, view } from './view'
@@ -77,6 +77,7 @@ export function Trajectories() {
       e2: vec3(),
       s: [0, 0] as [number, number],
       r: [0, 0] as [number, number],
+      ro: [0, 0] as [number, number],
       q: vec3(),
       v: vec3(),
     }),
@@ -201,11 +202,12 @@ export function Trajectories() {
     const visible = !s.crashed && onScreen(rocket, 40) && !behindPlanet(view.centre)
     placeLabel('ring', false)
     placeLabel('rocket', visible, rocket[0] + ring * 0.5 + 14, rocket[1] + ring * 0.2)
-    // Centred under the rings (the cards are either side).
-    placeLabel('attitude', visible, rocket[0], rocket[1] + ring * 0.5 + 10)
-    const crowded = (q: [number, number]) => visible && Math.hypot(q[0] - rocket[0], q[1] - rocket[1]) < ring / 2 + 150
     // The Orbit-zoom inset covers its corner: a marker under it hides, a label that would run into it drops its text.
     const pipOn = view.z >= PIP.fromZoom && !s.crashed
+    // Centred under the rings (the cards are either side); above them, or beside the inset, when the inset would cover it.
+    const ro = placeReadout(rocket[0], rocket[1] + ring * 0.5 + 10, rocket[1] - ring * 0.5 - 30, visible && pipOn ? labelWidth('attitude') : 0, pipOn, buf.ro)
+    placeLabel('attitude', visible, ro[0], ro[1])
+    const crowded = (q: [number, number]) => visible && Math.hypot(q[0] - rocket[0], q[1] - rocket[1]) < ring / 2 + 150
     const underPip = (q: [number, number]) => pipOn && Math.hypot(q[0] - PIP.x, q[1] - PIP.y) < PIP.size / 2 + 6
     const nearPip = (q: [number, number]) =>
       pipOn && q[0] + 240 > PIP.x - PIP.size / 2 && q[0] + 12 < PIP.x + PIP.size / 2 && q[1] - 24 < PIP.y + PIP.size / 2 && q[1] - 4 > PIP.y - PIP.size / 2

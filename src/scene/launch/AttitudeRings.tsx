@@ -1,14 +1,13 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { directionToDisplay } from '@/game/flightMath'
 import { cross3, normalize3, quatRotate, reject3, rotateAxis3, vec3, type Vec3 } from '@/sim/vec3'
 import { useFlight } from '@/store/flight'
 import { accent, text } from '@/styles/tokens'
 import { DynamicLine } from './DynamicLine'
 import { placeLabel } from './labels'
 import { sky } from './skyState'
-import { behindPlanet, craftArrowStrength, displayToScreen, ringRadius, spinToDisplay, view } from './view'
+import { behindPlanet, craftArrowStrength, displayToScreen, ringRadius, spinToDisplay, stretchDirection, view } from './view'
 
 const SEGMENTS = 120
 /** Room for the circle plus an out-and-back spike per tick. */
@@ -126,8 +125,8 @@ export function AttitudeRings() {
     const U = normalize3(buf.U, buf.U)
     // The nose's heading, or the flight's reference heading when the nose is vertical.
     sim.referenceHeading(buf.ref)
-    directionToDisplay(s.r, buf.ref, view.k, buf.ref)
     spinToDisplay(buf.ref, buf.ref)
+    stretchDirection(buf.ref, buf.ref)
     reject3(A, U, buf.h)
     const vertical = Math.hypot(buf.h[0], buf.h[1], buf.h[2]) < 0.03
     if (vertical) for (let j = 0; j < 3; j++) buf.h[j] = buf.ref[j]!
@@ -251,8 +250,8 @@ export function AttitudeRings() {
       v[2] = s.v[2]
       if (flying && Math.hypot(v[0], v[1], v[2]) > 1) {
         normalize3(v, v)
-        directionToDisplay(s.r, v, view.k, v)
         spinToDisplay(v, v)
+        stretchDirection(v, v)
         arrows.prograde.material.color.copy(PROGRADE_LIGHT).lerp(PROGRADE_DARK, sky.dark)
         arrows.prograde.material.opacity = 0.85 * fade
         arrow(arrows.prograde, v, PROGRADE_ARROW_PX)
