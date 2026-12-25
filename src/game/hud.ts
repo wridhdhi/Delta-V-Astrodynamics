@@ -21,6 +21,7 @@ import { voyageHud, type VoyageHud } from './voyageHud'
 import { extHud, type ExtHud } from './realHud'
 import { landerHud, type LanderHud } from './landerHud'
 import type { FieldHud } from './fieldFlight'
+import { tankHud, type TankHud } from './tankHud'
 import {
   HISTORY_KEYS,
   railKey,
@@ -234,6 +235,8 @@ export interface FlightHud {
   qAlphaLimit: number
   /** Liquid stage waiting for its propellant to settle (ullage burn). */
   ullage: string | null
+  /** The propellant in each liquid tank still on the vehicle (Vehicle card cutaways). */
+  tanks: TankHud[]
   throttle: number
   sas: boolean
   mass: number
@@ -782,6 +785,7 @@ export function buildHud(session: FlightSession): FlightHud {
     qAlpha: sim.qAlpha() / DEG,
     qAlphaLimit: Q_ALPHA_LIMIT / DEG,
     ullage: s.ullage,
+    tanks: tankHud(sim),
     throttle: s.throttle,
     sas: s.sas,
     mass: sim.mass(),
