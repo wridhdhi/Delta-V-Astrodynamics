@@ -48,6 +48,6 @@ export function voyageStops(id: BodyId): Stops {
   if (!Number.isFinite(b.soi)) return [STOP_HALF_HEIGHT[0], ascent, orbit, 8 * orbit, 40 * orbit]
   const toParent = b.parent && b.parent !== 'sun' && b.orbit ? 1.15 * b.orbit.a : 0
   const deep = Math.max(1.3 * b.soi, toParent)
-  const system = Math.max(3 * orbit, Math.min(0.55 * b.soi, deep / 2.2))
+  const system = Math.max(3 * orbit, Math.min(0.75 * b.soi, deep / 1.6))
   return [STOP_HALF_HEIGHT[0], ascent, orbit, system, deep]
 }

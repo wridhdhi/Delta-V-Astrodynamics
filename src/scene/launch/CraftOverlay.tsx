@@ -15,9 +15,9 @@ import * as THREE from 'three'
 import { useFlight } from '@/store/flight'
 import { AttitudeRings } from './AttitudeRings'
 import { copyMainCamera, lightFromCamera } from './frames'
-import { placeLabel } from './labels'
+import { labelWidth, placeLabel } from './labels'
 import { RocketModel } from './RocketModel'
-import { behindPlanet, displayToScreen, RENDER_OVERLAY, ringRadius, view } from './view'
+import { behindPlanet, displayToScreen, HUD_FRAME, RENDER_OVERLAY, ringRadius, view } from './view'
 
 /** Overlay pass: the main camera's viewpoint and its camera-relative light. */
 export function OverlayLights() {
@@ -66,7 +66,11 @@ function CraftLabels({ pill }: { pill: boolean }) {
     const p = displayToScreen(view.centre, buf.current)
     const ring = (2 * ringRadius()) / view.mPerPx
     const on = !sess.sim.state.crashed && !behindPlanet(view.centre) && p[0] > -40 && p[0] < size.width + 40 && p[1] > -40 && p[1] < size.height + 40
-    placeLabel('rocket', pill && on, p[0] + ring * 0.5 + 14, p[1] + ring * 0.2)
+    // Right of the rings; left of them when it would run under the right-hand cards.
+    let x = p[0] + ring * 0.5 + 14
+    const w = pill && on ? labelWidth('rocket') : 0
+    if (x + w > size.width - HUD_FRAME.side - 8 && p[0] - ring * 0.5 - 14 - w > HUD_FRAME.side) x = p[0] - ring * 0.5 - 14 - w
+    placeLabel('rocket', pill && on, x, p[1] + ring * 0.2)
     placeLabel('attitude', on, p[0], p[1] + ring * 0.5 + 10)
   })
   return null
