@@ -9,11 +9,15 @@ import { isBuildLevel, liftoffNumbers, type BuilderStepId } from '@/game/builder
 import { ENGINES, type EngineId } from '@/sim/parts'
 import { buildVehicle, DEFAULT_VEHICLE, type VehicleConfig, type VehicleSpec } from '@/sim/vehicle'
 import { voyageBuild, type VoyageChoice } from '@/game/voyage'
-import type { RealOrbitChoice } from '@/game/realOrbits'
+import type { RealOrbitChoice as RealOrbitOnly } from '@/game/realOrbits'
+import type { StrangeChoice } from '@/game/strange'
 import { heavyNumbers, isHeavyGoal } from '@/game/heavy'
 import type { LanderChoice } from '@/game/lander'
 import { isFieldLevel, type FieldChoice } from '@/game/fieldFlight'
 import { currentSiteId, useApp } from './app'
+
+/** Act VIII's choices, and Act XI's beside them (strange.ts: the heading, the kick, the target height). */
+type RealOrbitChoice = RealOrbitOnly & StrangeChoice
 
 export type DesignPart = 'payload' | 'kick' | 's2' | 's1' | 'boosters'
 export type ViewMode = 'transparent' | 'solid' | 'exploded'

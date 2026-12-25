@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest'
+import { voyageStops } from '@/scene/launch/zoomStops'
+import { BODIES } from '@/sim/bodies'
+import { G_NEWTON } from '@/sim/heavyWorld'
+import { len3 } from '@/sim/vec3'
+import { DEFAULT_VEHICLE, type VehicleConfig } from '@/sim/vehicle'
+import { buildChecks, isBuildLevel, stepOptions } from './builder'
+import { getLevel, LEVELS, levelConfig, levelNeed, type FlightPlanChoice } from './levels'
+import { FlightSession } from './session'
+import { fmtSpeed, strangeHud } from './strangeHud'
+
+const FRAME = 1 / 60
+
+function fly(s: FlightSession, maxS = 40_000) {
+  const cards: string[] = []
+  s.ignite()
+  for (let frames = 0; (!s.result || s.breakpoint) && s.sim.state.t < maxS; frames++) {
+    if (frames > 2_000_000) throw new Error(`stalled at t = ${s.sim.state.t.toFixed(1)} s`)
+    if (s.breakpoint) {
+      cards.push(s.breakpoint.type)
+      s.continueBreakpoint()
+    }
+    s.setWarp(1e12)
+    s.tick(FRAME)
+  }
+  return { r: s.result!, cards }
+}
+
+/** The player's build: a builder option applied to the default stack, as the step panel applies it. */
+function pick(levelId: string, step: 'delivery' | 'boosters' | 'payload' | 's1' | 's2', id: string, base: VehicleConfig = DEFAULT_VEHICLE): VehicleConfig {
+  const o = stepOptions(step, getLevel(levelId), base).find((x) => x.id === id)
+  if (!o) throw new Error(`no ${step} option ${id} on ${levelId}`)
+  return o.apply(base)
+}
+
+const session = (levelId: string, config: VehicleConfig = DEFAULT_VEHICLE, plan: FlightPlanChoice = {}) => new FlightSession(config, getLevel(levelId), { plan })
+
+describe('Act XI · every level', () => {
+  it('is a build level on a strange world with the full fluid model', () => {
+    const xi = LEVELS.filter((l) => l.act === 'XI')
+    expect(xi.length).toBeGreaterThan(0)
+    for (const l of xi) {
+      expect(isBuildLevel(l), l.id).toBe(true)
+      expect(l.fluid, l.id).toBe('full')
+      expect(l.goal.type, l.id).toBe('strange')
+      expect(['pebble', 'spinner', 'leadmoon', 'soup', 'tether']).toContain(l.body)
+    }
+  })
+})
+
+describe('Act XI · 11.1 Pebble', () => {
+  const b = BODIES.pebble
+
+  it('a 500 m rubble pile at 2,000 kg/m³: v_esc = R √(8πGρ/3) ≈ 26.4 cm/s, the stack a tenth of its diameter', () => {
+    expect(b.radius).toBe(250)
+    const vEsc = b.radius * Math.sqrt((8 * Math.PI * G_NEWTON * 2000) / 3)
+    expect(Math.sqrt((2 * b.mu) / b.radius)).toBeCloseTo(vEsc, 10)
+    expect(vEsc).toBeGreaterThan(0.26)
+    expect(vEsc).toBeLessThan(0.27)
+    expect(b.mu / b.radius ** 2).toBeLessThan(1.5e-4)
+    // The zoom stops still climb from Pad on a world this small.
+    const z = voyageStops('pebble')
+    for (let i = 1; i < z.length; i++) expect(z[i]!).toBeGreaterThan(z[i - 1]!)
+  })
+
+  it('on the RCS quads: up, coast, round off at the top: ★★★, a few tens of kg of hydrazine', () => {
+    const c = pick('11.1', 'delivery', 'rcs')
+    expect(levelConfig(c, getLevel('11.1')).rcs).toBe(true)
+    const s = session('11.1', c)
+    expect(s.sim.state.body).toBe('pebble')
+    expect(s.strange?.mode).toBe('rcs')
+    const { r, cards } = fly(s)
+    expect(r.outcome).toBe('success')
+    expect(r.stars.stars).toBe(3)
+    expect(cards).toContain('liftoff')
+    // No main engine ever lit.
+    expect(s.sim.state.stages.s1.ignited).toBe(false)
+    expect(r.strange!.peAlt).toBeGreaterThan(50)
+    expect(r.strange!.apAlt).toBeLessThan(400)
+    expect(r.strange!.speed).toBeLessThan(r.strange!.vEsc)
+    expect(r.strange!.rcsKg).toBeGreaterThan(5)
+    expect(r.strange!.rcsKg).toBeLessThan(100)
+    // The HUD reads cm/s below 1 m/s, with the unit.
+    const hud = strangeHud(s.strange!)
+    const speedRow = hud.rows.find((x) => x.label.startsWith('Speed'))!
+    expect(speedRow.value).toMatch(/^\d+\.\d cm\/s \/ \d+\.\d cm\/s$/)
+    expect(fmtSpeed(0.1534)).toBe('15.3 cm/s')
+    expect(fmtSpeed(12.4)).toBe('12.4 m/s')
+    expect(fmtSpeed(4590)).toBe('4.59 km/s')
+    // On rails about a 250 m body, a day: no division by anything near zero, the orbit kept.
+    const sim = s.sim
+    expect(sim.canCoastOnRails()).toBe(true)
+    expect(Number.isFinite(sim.maxWarp())).toBe(true)
+    const el0 = sim.elements()
+    expect(sim.coastOnRails(86_400)).toBe(true)
+    const rNow = len3(sim.state.r)
+    expect(Number.isFinite(rNow)).toBe(true)
+    expect(rNow).toBeGreaterThan(el0.rp - 1)
+    expect(rNow).toBeLessThan(el0.ra + 1)
+  }, 60_000)
+
+  it('the default delivery, Stage 1 for its shortest burn: escaped, at metres per second', () => {
+    const s = session('11.1')
+    expect(s.strange?.mode).toBe('burst')
+    const { r } = fly(s)
+    expect(r.outcome).toBe('fail')
+    expect(r.reason).toBe('escaped')
+    expect(r.strange!.speed).toBeGreaterThan(10 * r.strange!.vEsc)
+    // Without strap-ons too: one second of Stage 1 alone is still forty times escape.
+    const bare = session('11.1', pick('11.1', 'boosters', 'none'))
+    const f = fly(bare).r
+    expect(f.reason).toBe('escaped')
+    expect(f.strange!.speed).toBeGreaterThan(5)
+  })
+
+  it('the builder reads the world in cm/s: the Need, the RCS option', () => {
+    const l = getLevel('11.1')
+    const need = levelNeed(l)
+    expect(need.total).toBeGreaterThan(0.05)
+    expect(need.total).toBeLessThan(0.3)
+    const dv = buildChecks(l, pick('11.1', 'delivery', 'rcs')).find((x) => x.id === 'dv')!
+    expect(dv.text).toMatch(/needs \d+\.\d cm\/s/)
+    expect(stepOptions('delivery', l, DEFAULT_VEHICLE).map((o) => o.id)).toEqual(['direct', 'rcs'])
+  })
+})

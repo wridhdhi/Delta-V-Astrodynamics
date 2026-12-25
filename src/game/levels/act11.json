@@ -1,0 +1,48 @@
+{
+  "act": "XI",
+  "title": "Strange Worlds",
+  "chapter": "13",
+  "sites": [
+    { "id": "pebble-pad", "name": "Pebble", "latitudeDeg": 0 }
+  ],
+  "levels": [
+    {
+      "id": "11.1",
+      "name": "Pebble",
+      "brief": "Orbit a rubble pile 500 m across, where escape speed is 26 cm/s.",
+      "text": "Pebble is a heap of rubble 500 m across, as dense as packed gravel (2,000 kg/m³). The Kestrel stack standing on it is 50 m tall: a tenth of the whole world. Its gravity is 0.14 mm/s², and escape speed is v_esc = R √(8πGρ/3) = 26.4 cm/s, a slow walk. A circular orbit 120 m up is about 15 cm/s. Stage 1's shortest burn, one second, gives the stack 12 m/s: forty-five times escape. Leave the main engines cold and fit the RCS quads: 1.76 kN along the axis lifts 246 t here at 51 times its weight. The flight computer pushes it up at the speed that coasts to 120 m, then rounds the orbit off at the top, a few cm/s at a time. The stack stands as long as Pebble's radius is tall, so gravity is not the same along it: the near end is pulled harder, and the stack is held nose-up by that gradient.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 0.05,
+        "apoapsisMaxKm": 0.4,
+        "aimAltKm": 0.12
+      },
+      "body": "pebble",
+      "sites": ["pebble-pad"],
+      "build": {
+        "payloads": ["relay1", "cubesats"],
+        "deliveries": ["direct", "rcs"],
+        "boosters": ["standard", "small"],
+        "engines": ["kerolox", "keroloxVac"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": ["liftoff"],
+      "precision": {
+        "metric": "e",
+        "max": 0.1,
+        "label": "e < 0.1: a round orbit"
+      }
+    },
+    { "id": "11.2", "name": "Spinner", "brief": "Launch from a world spinning near break-up.", "planned": true },
+    { "id": "11.3", "name": "Lead Moon", "brief": "A small moon as dense as osmium.", "planned": true },
+    { "id": "11.4", "name": "Soup", "brief": "Low gravity under very thick air.", "planned": true },
+    { "id": "11.5", "name": "Tidal Lock", "brief": "A moon close to Jupiter, with a small Hill sphere.", "planned": true }
+  ]
+}

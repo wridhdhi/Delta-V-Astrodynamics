@@ -120,7 +120,8 @@ export function availableThrust(sim: Simulation): number {
 
 /** Thrust-to-weight against local gravity: current thrust while burning, else what the next burn would give. */
 export function thrustToWeight(sim: Simulation, standardGravity = false): number {
-  const r = R_EARTH + sim.altitude
+  // Altitude is measured from the central body (the Earth, or another world's surface on 10.1 and Act XI).
+  const r = sim.radius + sim.altitude
   // In orbit local weight means little (it falls toward zero far out): against g₀ the number reads as acceleration in g.
   const g = standardGravity ? G0 : sim.env.mu / (r * r)
   const T = sim.thrust() > 0 ? sim.thrust() : availableThrust(sim)

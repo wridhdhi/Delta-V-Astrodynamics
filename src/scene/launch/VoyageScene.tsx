@@ -44,8 +44,8 @@ import { Globe, globeKind } from './Globe'
 import { FlightDriver } from './LaunchRig'
 import { Sky } from './Sky'
 import { useSkyDark } from './skyState'
-import { PRIORITY_CAMERA, putStretched, putStretchedPath, setStretchBody, smoothstep, stretchPoint, USER_EL_MAX, view } from './view'
-import { stopHalfHeight, voyageStops } from './zoomStops'
+import { HUD_FRAME, PRIORITY_CAMERA, putStretched, putStretchedPath, setStretchBody, smoothstep, stretchPoint, USER_EL_MAX, view } from './view'
+import { heightsDrawnTrue, stopHalfHeight, voyageStops } from './zoomStops'
 
 /** Points on the vehicle's predicted conic, on each body's orbit, on an SOI circle. */
 const CONIC_POINTS = 384
@@ -57,6 +57,8 @@ const FOCUS_LIFT_PX = 48
 /** Opening zoom: the first of these stops whose view holds the craft (distance under this many half heights). */
 const FIT_STOPS = [2, 3, 4] as const
 const FIT_SPAN = 1.25
+/** A launch from a world (no voyage): the craft's centre keeps this far (px) inside the top bar and the dock (rings and nose clear). */
+const CRAFT_CLEAR_PX = 110
 
 /** The voyage Launch view. */
 export function VoyageScene() {
@@ -106,7 +108,7 @@ export function VoyageRig() {
     if (Math.abs(st.zoomTarget - view.z) < 1e-4) view.z = st.zoomTarget
     const body = sess.sim.state.body
     // Heights above the central body drawn taller, eased with zoom as in the Earth view (none about the Sun).
-    view.k = globeKind(body) === 'star' ? 1 : stretchFactor()
+    view.k = globeKind(body) === 'star' || heightsDrawnTrue(body) ? 1 : stretchFactor()
     setStretchBody(ORIGIN, BODIES[body].radius)
     view.H = stopHalfHeight(voyageStops(body), view.z)
     view.widthPx = width
@@ -153,6 +155,16 @@ export function VoyageRig() {
     for (let i = 0; i < 3; i++) {
       centre[i] = s.x[i]! * w
       view.anchor[i] = centre[i]! - view.up[i]! * lift
+    }
+    // A launch from a world bigger than the view (Act XI · Pebble at Ascent): slide the frame along the
+    // local vertical so the craft stays clear of the top bar and the dock.
+    if (launch) {
+      let sy = 0
+      for (let i = 0; i < 3; i++) sy += (s.x[i]! - view.anchor[i]!) * view.up[i]!
+      const top = (height / 2 - HUD_FRAME.top - CRAFT_CLEAR_PX) * view.mPerPx
+      const bottom = -(height / 2 - HUD_FRAME.bottom - CRAFT_CLEAR_PX) * view.mPerPx
+      const shift = sy > top ? sy - top : sy < bottom ? sy - bottom : 0
+      for (let i = 0; i < 3; i++) view.anchor[i] = view.anchor[i]! + view.up[i]! * shift
     }
     // The central body hides the craft; the frame is the sim's own (no turn).
     view.body.c[0] = 0

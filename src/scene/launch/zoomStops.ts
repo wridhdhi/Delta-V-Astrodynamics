@@ -9,6 +9,17 @@ import { STOP_HALF_HEIGHT } from './view'
 
 export type Stops = readonly [number, number, number, number, number]
 
+/**
+ * Act XI · Pebble: a body under this radius (m) is drawn with true heights. The stack is a tenth
+ * of the world and its orbit already stands well clear of the limb; "Altitude ×5" would hide the
+ * rubble pile below the view.
+ */
+export const TRUE_HEIGHTS_BELOW_M = 10_000
+
+export function heightsDrawnTrue(id: BodyId): boolean {
+  return BODIES[id].radius < TRUE_HEIGHTS_BELOW_M
+}
+
 /** Half view height at zoom z (clamped to the stops). */
 export function stopHalfHeight(stops: Stops, z: number): number {
   const n = stops.length - 1
@@ -43,8 +54,9 @@ const ASCENT_SHARE = STOP_HALF_HEIGHT[1] / STOP_HALF_HEIGHT[2]
 export function voyageStops(id: BodyId): Stops {
   if (id === 'sun') return [STOP_HALF_HEIGHT[0], 0.05 * AU, 1.1 * AU, 1.8 * AU, 6 * AU]
   const b = BODIES[id]
-  const orbit = ORBIT_RADII * b.radius
-  const ascent = ASCENT_SHARE * orbit
+  // Act XI · Pebble (250 m): the stops must still climb from Pad, so Ascent and Orbit keep at least doubling.
+  const ascent = Math.max(ASCENT_SHARE * ORBIT_RADII * b.radius, 2 * STOP_HALF_HEIGHT[0])
+  const orbit = Math.max(ORBIT_RADII * b.radius, 2 * ascent)
   if (!Number.isFinite(b.soi)) return [STOP_HALF_HEIGHT[0], ascent, orbit, 8 * orbit, 40 * orbit]
   const toParent = b.parent && b.parent !== 'sun' && b.orbit ? 1.15 * b.orbit.a : 0
   const deep = Math.max(1.3 * b.soi, toParent)
