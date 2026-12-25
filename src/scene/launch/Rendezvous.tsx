@@ -30,6 +30,9 @@ const MODULE_LEN = 2 * TARGET_PORT
 /** LVLH axes: length on screen, px; shown below this zoom. */
 const AXIS_PX = 56
 const AXES_ZOOM = 1.3
+/** The station's name gives way to the chaser's pill inside this box about the chaser, px. */
+const LABEL_CLEAR_X = 230
+const LABEL_CLEAR_Y = 44
 
 /** Target orbit (dashed), the chaser's path in the target's frame, and the target's LVLH axes. */
 export function RendezvousLines() {
@@ -44,7 +47,7 @@ export function RendezvousLines() {
     [],
   )
   useEffect(() => () => Object.values(lines).forEach((l) => l.dispose()), [lines])
-  const buf = useMemo(() => ({ w: new Float64Array(TRACK_PTS * 3), p: vec3(), q: vec3(), v: vec3(), d: vec3(), s: [0, 0] as [number, number] }), [])
+  const buf = useMemo(() => ({ w: new Float64Array(TRACK_PTS * 3), p: vec3(), q: vec3(), v: vec3(), d: vec3(), s: [0, 0] as [number, number], c: [0, 0] as [number, number] }), [])
 
   useFrame((state) => {
     const sess = useFlight.getState().session
@@ -105,7 +108,12 @@ export function RendezvousLines() {
     // Its label, beside the marker.
     displayToScreen(d, buf.s)
     const on = buf.s[0] > -20 && buf.s[0] < width + 20 && buf.s[1] > -20 && buf.s[1] < height + 20
-    placeLabel('station', on && !behindPlanet(d), buf.s[0], buf.s[1])
+    // Close in, the chaser's pill (right of the chaser) would sit on the station's name: keep only
+    // the marker then (the range is on the Mission card).
+    displayToScreen(view.centre, buf.c)
+    const dx = buf.s[0] - buf.c[0]
+    const crowded = Math.abs(buf.s[1] - buf.c[1]) < LABEL_CLEAR_Y && dx > -LABEL_CLEAR_X && dx < LABEL_CLEAR_X
+    placeLabel('station', on && !behindPlanet(d), buf.s[0], buf.s[1], undefined, crowded)
   })
 
   return (
