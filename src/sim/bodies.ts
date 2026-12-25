@@ -27,9 +27,15 @@
 import { ATMOSPHERE_TOP, DEG, MU, OMEGA_EARTH, R_EARTH } from './constants'
 import { density as earthDensity, pressureRatio as earthPressureRatio, speedOfSound as earthSpeedOfSound, temperature as earthTemperature } from './atmosphere'
 import { HEAVY_WORLD } from './heavyWorld'
+import { hillRadius, MU_JUPITER, STRANGE_WORLDS, tetherOrbit, type StrangeBodyId } from './strangeWorlds'
 import type { Vec3 } from './vec3'
 
-export type BodyId = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | 'jupiter' | 'europa' | 'saturn' | 'titan' | 'gravis' | 'ganymede' | 'callisto'
+export type BodyId = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | 'jupiter' | 'europa' | 'saturn' | 'titan' | 'gravis'
+  // Act XI: the strange worlds (sim/strangeWorlds.ts).
+  | StrangeBodyId
+  // Act XIII · 13.4: two more Galilean moons for the tour.
+  | 'ganymede'
+  | 'callisto'
 
 /**
  * An atmosphere by altitude above the body's radius (m). Pressure ratio is
@@ -237,9 +243,33 @@ export const BODIES: Record<BodyId, Body> = {
     }),
     j2: HEAVY_WORLD.j2, soi: Infinity, parent: null, orbit: null, color: '#8FA37A',
   },
+  ...strangeBodies(),
 }
 
 export const EARTH = BODIES.earth
+
+/**
+ * Act XI's bodies from their data (sim/strangeWorlds.ts). Soup's air reads its
+ * pressure against Earth's sea level (3 bar: 2.96), not its own surface, so an
+ * engine's Isp falls below its sea-level value there, as it would; other air
+ * keeps p/p₀. No J₂ (Spinner's flattening is dropped, see there). Spheres of
+ * influence: alone, Infinity; Tether, its Hill radius (4,912 km: the level is
+ * about it; Laplace's a (m/M)^⅖ would be 3,340 km). Tether is never patched.
+ */
+function strangeBodies(): Record<StrangeBodyId, Body> {
+  const out = {} as Record<StrangeBodyId, Body>
+  for (const w of Object.values(STRANGE_WORLDS)) {
+    const air = w.air ? exponentialAtmosphere(w.air) : null
+    const p0 = w.air?.p0 ?? 0
+    const atmosphere = air && p0 > 101_325 ? { ...air, pressureRatio: (alt: number) => (p0 / 101_325) * air.pressureRatio(alt) } : air
+    const parent = w.parent
+    out[w.id] = {
+      id: w.id, name: w.name, mu: w.mu, radius: w.radius, rotationRate: w.rotationRate, atmosphere, j2: 0,
+      soi: parent ? hillRadius(w.orbitA, w.mu, MU_JUPITER) : Infinity, parent, orbit: parent ? tetherOrbit() : null, color: w.color,
+    }
+  }
+  return out
+}
 
 export function getBody(id: BodyId): Body {
   return BODIES[id]

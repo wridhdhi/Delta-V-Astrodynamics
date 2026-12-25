@@ -60,6 +60,8 @@ export function fmtKm(m: number): string {
 }
 
 export function fmtPct(fraction: number, digits = 1): string {
+  // Act XI · Pebble: a stack that could cross the rubble pile 70,000 times over; the digits say nothing past this.
+  if (fraction >= 100) return '> 10,000%'
   return `${(fraction * 100).toFixed(digits)}%`
 }
 

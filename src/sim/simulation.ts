@@ -28,6 +28,7 @@ import { shiftFrame, soiSafeStep, soiTransition, type PatchedOptions } from './p
 import type { RailsPropagator } from './meanElements'
 import type { Perturbation } from './perturbations'
 import type { CoastModel } from './threeBodyCoast'
+import { extendedAcceleration, gravityGradientTorque } from './extendedGravity'
 import {
   CAPSULE,
   CHUTES,
@@ -130,6 +131,12 @@ export interface SimOptions {
    * the slosh damping is the vehicle's: bare walls or baffles.
    */
   fluid?: 'classic' | 'full'
+  /**
+   * Act XI · 38: the vehicle as an extended body (sim/extendedGravity.ts): gravity at its centre
+   * of mass plus the quadrupole pull, and the gravity-gradient torque. For a stack not small next
+   * to its distance from the body's centre (50 m tall on a 500 m rock). Default off: a point at the reference.
+   */
+  extendedGravity?: boolean
 }
 
 export interface StageState {
@@ -625,6 +632,10 @@ export class Simulation {
   private readonly pertAcc = vec3()
   private readonly pertR = vec3()
   private readonly pertV = vec3()
+  /** Act XI · 38: extended-body gravity and its torque (opts.extendedGravity). */
+  private readonly extended: boolean
+  private readonly ggR = vec3()
+  private readonly ggT = vec3()
 
   constructor(spec: VehicleSpec, opts: SimOptions = {}) {
     this.spec = spec
@@ -637,6 +648,15 @@ export class Simulation {
     this.env = { mu: b.mu, rotationRate: b.rotationRate, atmosphere: b.atmosphere !== null, ...opts.env }
     this.patched = opts.patched ?? null
     this.idealBoosters = opts.idealBoosters ?? false
+    this.extended = opts.extendedGravity === true
+    if (this.extended) {
+      // On rails the stack coasts as a point (two-body): the gradient terms are a few per cent of the pull there.
+      this.perturbations.push({
+        id: 'extended-gravity',
+        railsSafe: true,
+        accel: (r, _v, _t, out) => extendedAcceleration(this.env.mu, r, this.state.q, this.mp.I, this.mp.m, out),
+      })
+    }
     this.launchHeading = plannedLaunchHeading(
       this.inclination,
       this.padLatitude,
@@ -2418,7 +2438,8 @@ export class Simulation {
 
   private canLiftOff(m: number): boolean {
     const s = this.state
-    const T = this.thrust()
+    // The engines, and the translation RCS along the axis (Act XI · 38: on a rock where the stack weighs 34 N, the quads lift it).
+    const T = this.thrust() + this.rcsF[1]
     const up = normalize3(s.r, this.t1)
     const vertical = T * dot3(this.axis(this.t2), up)
     const w = this.env.rotationRate
@@ -3024,6 +3045,15 @@ export class Simulation {
     const sl = this.sloshTorque(y, fb[1])
     tq[0] += sl[0]
     tq[2] += sl[2]
+    if (this.extended) {
+      this.ggR[0] = x
+      this.ggR[1] = yy
+      this.ggR[2] = z
+      gravityGradientTorque(this.env.mu, this.ggR, q, mp.I, this.ggT)
+      tq[0] += this.ggT[0]
+      tq[1] += this.ggT[1]
+      tq[2] += this.ggT[2]
+    }
     const I = mp.I
     const gyx = wb[1] * (I[2] * wb[2]) - wb[2] * (I[1] * wb[1])
     const gyy = wb[2] * (I[0] * wb[0]) - wb[0] * (I[2] * wb[2])

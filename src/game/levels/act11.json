@@ -1,0 +1,187 @@
+{
+  "act": "XI",
+  "title": "Strange Worlds",
+  "chapter": "13",
+  "sites": [
+    { "id": "pebble-pad", "name": "Pebble", "latitudeDeg": 0 },
+    { "id": "spinner-equator", "name": "Spinner Equator", "latitudeDeg": 0 },
+    { "id": "leadmoon-pad", "name": "Lead Moon", "latitudeDeg": 0 },
+    { "id": "soup-shore", "name": "Soup Shore", "latitudeDeg": 0 },
+    { "id": "tether-orbit", "name": "Tether parking orbit", "latitudeDeg": 0 }
+  ],
+  "levels": [
+    {
+      "id": "11.1",
+      "name": "Pebble",
+      "brief": "Orbit a rubble pile 500 m across, where escape speed is 26 cm/s.",
+      "text": "Pebble is a heap of rubble 500 m across, as dense as packed gravel (2,000 kg/m³). The Kestrel stack standing on it is 50 m tall: a tenth of the whole world. Its gravity is 0.14 mm/s², and escape speed is v_esc = R √(8πGρ/3) = 26.4 cm/s, a slow walk. A circular orbit 120 m up is about 15 cm/s. Stage 1's shortest burn, one second, gives the stack 12 m/s: forty-five times escape. Leave the main engines cold and fit the RCS quads: 1.76 kN along the axis lifts 246 t here at 51 times its weight. The flight computer pushes it up at the speed that coasts to 120 m, then rounds the orbit off at the top, a few cm/s at a time. The stack stands as long as Pebble's radius is tall, so gravity is not the same along it: the near end is pulled harder, and the stack is held nose-up by that gradient.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 0.05,
+        "apoapsisMaxKm": 0.4,
+        "aimAltKm": 0.12
+      },
+      "body": "pebble",
+      "sites": ["pebble-pad"],
+      "build": {
+        "payloads": ["relay1", "cubesats"],
+        "deliveries": ["direct", "rcs"],
+        "boosters": ["standard", "small"],
+        "engines": ["kerolox", "keroloxVac"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": ["liftoff"],
+      "precision": {
+        "metric": "e",
+        "max": 0.1,
+        "label": "e < 0.1: a round orbit"
+      }
+    },
+    {
+      "id": "11.2",
+      "name": "Spinner",
+      "brief": "Launch from a world spinning so fast its equator is most of the way to orbit.",
+      "text": "Spinner is an iron world 9,000 km across (7,450 kg/m³) that turns once every 1.71 hours. Its pull is μ/R² = 9.37 m/s², but at the equator the spin's ω²R takes half of that away, and it carries the pad east at 4.59 km/s. Circular speed 120 km up is 6.41 km/s: launch east and the spin has given seven tenths of it before the engines light. The Need is 2.29 km/s, and Stage 1 alone gets there. Launch west and the stack first has to cancel 4.59 km/s, then build 6.4 km/s the other way: 11.5 km/s, more than any stack you can build. Solid strap-ons cannot be shut down, so they push the apoapsis past the aim; without them the orbit comes out rounder. Pick the heading in the planner and the payload in the builder: ★★★ needs 6 t or more in orbit. A fluid world this fast would flatten into a disc or shed its equator; Spinner is taken as rigid rock.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 100,
+        "aimAltKm": 120,
+        "plan": { "heading": true },
+        "payloadMinKg": 6000
+      },
+      "body": "spinner",
+      "sites": ["spinner-equator"],
+      "build": {
+        "payloads": ["relay1", "comsat", "telescope"],
+        "deliveries": ["direct"],
+        "boosters": ["standard"],
+        "engines": ["kerolox", "keroloxVac"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.3,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": true,
+        "circularize": false
+      },
+      "breakpoints": ["liftoff", "meco", "seco"],
+      "precision": {
+        "metric": "payloadShortKg",
+        "max": 1,
+        "label": "a payload of 6 t or more to orbit"
+      }
+    },
+    {
+      "id": "11.3",
+      "name": "Lead Moon",
+      "brief": "A small moon as dense as osmium: little Δv to orbit, a lot of thrust to leave the ground.",
+      "text": "Lead Moon is 4,036 km across, a little bigger than our Moon, but as dense as osmium: 22,600 kg/m³, twice lead and three times iron. Surface gravity is g = (4/3) π G ρ R, so density counts as much as size: it pulls 1.3 g. Orbit 60 km up is only 5.0 km/s and the Kestrel stack carries nearly twice that. The trouble is the first second. Stage 1 alone has a thrust-to-weight of 0.95 here and never leaves the pad; a nuclear Stage 1, efficient as it is, has 0.68. Strap-ons give the thrust. And the lower the thrust-to-weight, the longer the climb spends holding itself up against gravity: on two standard solids (1.16) the stack reaches orbit with 17 t left in Stage 2, on four large solids (1.39) with 23 t. ★★★ needs 21 t.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 50,
+        "aimAltKm": 60,
+        "s2MinKg": 21000
+      },
+      "body": "leadmoon",
+      "sites": ["leadmoon-pad"],
+      "build": {
+        "payloads": ["relay1"],
+        "deliveries": ["direct"],
+        "boosters": ["standard", "large", "liquid"],
+        "engines": ["kerolox", "keroloxVac", "hydrolox", "nuclear"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 1.2,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": true,
+        "circularize": false
+      },
+      "breakpoints": ["liftoff", "booster-sep", "meco", "seco"],
+      "precision": {
+        "metric": "s2MarkShortKg",
+        "max": 1,
+        "label": "21 t or more of Stage 2 propellant left in orbit"
+      }
+    },
+    {
+      "id": "11.4",
+      "name": "Soup",
+      "brief": "Low gravity under air nine times denser than Earth's: drag, not gravity, is the enemy.",
+      "text": "Soup is a cold world 4,000 km across under three bar of nitrogen at 90 K: Titan's air, twice as thick. At the surface it is 11.2 kg/m³, nine times Earth's. Gravity is only 1.4 m/s², so the air thins slowly: its scale height is 19 km, and 80 km up it is still denser than Earth's air at 15 km. An orbit has to clear it at 300 km, where circular speed is 1.55 km/s, and the stack carries several times the Δv it needs. Drag is the problem. A flat gravity turn spends its climb in the soup: the drag loss passes 1.3 km/s and the flight is called off. Kick over only a degree or a few and climb out first; the liquid engines throttle back to hold the dynamic pressure under 60 kPa. Strap-ons do not help here. The stack already has a thrust-to-weight near 9, and their mass and the speed they give low down only add drag. A vacuum-nozzle Stage 1 gives no thrust at all at three bar. ★★★: total losses under 1.5 km/s.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 300,
+        "aimAltKm": 320,
+        "dragMaxKmS": 1.3,
+        "maxQkPa": 60,
+        "plan": { "kickDeg": { "min": 1, "max": 20, "default": 12 } }
+      },
+      "body": "soup",
+      "sites": ["soup-shore"],
+      "build": {
+        "payloads": ["relay1"],
+        "deliveries": ["direct"],
+        "boosters": ["liquid"],
+        "engines": ["kerolox", "keroloxVac"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 1.5,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": true,
+        "circularize": false
+      },
+      "breakpoints": ["liftoff", "booster-sep", "meco", "seco"],
+      "precision": {
+        "metric": "lossesKmS",
+        "max": 1.5,
+        "label": "losses under 1.5 km/s"
+      }
+    },
+    {
+      "id": "11.5",
+      "name": "Tidal Lock",
+      "brief": "Raise a relay about a moon so close to Jupiter that its sphere of control is only four of its radii.",
+      "text": "Tether is a rocky moon 2,400 km across, 4.26 Jupiter radii from Jupiter's centre (inside Io's orbit), turned by the tide to keep one face toward it. Its Hill sphere, where its own pull beats Jupiter's tide, reaches r_H = a (m/3M)^⅓ = 4,912 km from its centre: about four of its radii. The relay starts in a 100 km parking orbit on its delivery stage. Raise it as high as you dare for coverage, then it has to hold for three days. Prograde orbits stay bound only inside about 0.49 r_H, 1,200 km up; past that Jupiter pumps the orbit's eccentricity until it hits Tether or leaves. A solid kick motor cannot stop: it puts all its Δv into one burn and throws the relay out of the Hill sphere. A restartable tug raises the orbit in two burns, Hohmann style. Pick the delivery in the builder and the height in the planner. Landing on Tether would need a lander this mission does not carry: this level is orbit only.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 200,
+        "startAltKm": 100,
+        "holdDays": 3,
+        "plan": { "altKm": { "min": 300, "max": 3000, "default": 2500 } }
+      },
+      "body": "tether",
+      "sites": ["tether-orbit"],
+      "build": {
+        "payloads": ["relay1"],
+        "deliveries": ["kick", "tug"],
+        "boosters": ["standard"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": [],
+      "precision": {
+        "metric": "apAltKm",
+        "max": 1200,
+        "label": "apoapsis inside the stable edge, 1,200 km up"
+      }
+    }
+  ]
+}

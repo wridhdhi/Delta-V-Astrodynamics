@@ -16,6 +16,7 @@ import act6 from './levels/act6.json'
 import act8 from './levels/act8.json'
 import act9 from './levels/act9.json'
 import act10 from './levels/act10.json'
+import act11 from './levels/act11.json'
 import act13 from './levels/act13.json'
 import { DEG, MU, OMEGA_EARTH, R_EARTH } from '@/sim/constants'
 import { biElliptic, circularSpeed, hohmannPlaneChange, needDeltaV, stateFromElements, visViva } from '@/sim/orbit'
@@ -28,6 +29,7 @@ import { geostationaryRadius, lonDiffDeg, phasingPlan, type PhasingPlan } from '
 import { isVoyageGoal, validateVoyage, voyageSetup, type VoyageChoice, type VoyageGoal, type VoyageSpec } from './voyage'
 import { isRealOrbitGoal, realOrbitConfig, realOrbitPlan, validateRealOrbit, type RealOrbitChoice, type RealOrbitGoal, type RealOrbitSpec } from './realOrbits'
 import { heavyConfig, heavyNeed, isHeavyGoal, validateHeavy, type HeavyGoal } from './heavy'
+import { isStrangeGoal, strangeApsides, strangeNeed, validateStrange, type StrangeChoice, type StrangeGoal } from './strange'
 import type { BodyId } from '@/sim/bodies'
 import act7 from './levels/act7.json'
 import { isLanderGoal, validateLander, type LanderChoice, type LanderGoal, type LanderSpecData } from './lander'
@@ -166,6 +168,8 @@ export interface RendezvousGoal {
 }
 
 export type LevelGoal = OrbitGoal | AltitudeGoal | GroundTrackGoal | PredictGoal | SlotGoal | EntryGoal | LandingGoal | RendezvousGoal | VoyageGoal | RealOrbitGoal | HeavyGoal | LanderGoal | FieldGoal
+  // Act XI (strange.ts).
+  | StrangeGoal
 
 /**
  * The second vehicle and how the two meet (Act V). The target flies a
@@ -254,7 +258,7 @@ export interface BiEllipticSpec {
 }
 
 /** Flight-plan choices the player makes before launch. */
-export interface FlightPlanChoice extends VoyageChoice, RealOrbitChoice, LanderChoice, FieldChoice {
+export interface FlightPlanChoice extends VoyageChoice, RealOrbitChoice, LanderChoice, FieldChoice, StrangeChoice {
   /** Bi-elliptic turn-around radius r_b / r₁. */
   turnRatio?: number
   /** GEO phasing: revolutions of the drift orbit (≈ days). */
@@ -344,6 +348,10 @@ export type PrecisionMetric =
   | 'radiusOverCriticalPct'
   /** Open galaxy: days from departure to arrival. */
   | 'transferDays'
+  /** Act XI · 39: the payload short of the level's mass, kg. */
+  | 'payloadShortKg'
+  /** Act XI · 40: Stage 2 propellant short of the level's mark (goal.s2MinKg), kg. */
+  | 's2MarkShortKg'
   /** Delivery Run: the worst smallsat's distance from its slot, deg. */
   | 'slotErrorDeg'
   /** Fetch: closing speed at docking, m/s. */
@@ -378,8 +386,10 @@ export interface LevelAutopilot {
   entry?: 'lift-up' | 'target'
 }
 
-export type ActId = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'VIII' | 'IX' | 'X' | 'XIII'
-export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XIII']
+export type ActId = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'VIII' | 'IX' | 'X'
+  | 'XI'
+  | 'XIII'
+export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XIII']
 
 export interface LevelMeta {
   id: string
@@ -492,6 +502,8 @@ const METRICS: PrecisionMetric[] = [
   'insideCriticalPct',
   'radiusOverCriticalPct',
   'transferDays',
+  'payloadShortKg',
+  's2MarkShortKg',
   'slotErrorDeg',
   'dockMs',
   'apoErrorPct',
@@ -601,6 +613,8 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     // Checked with its lander data (validateLander, below).
   } else if (isFieldGoal(g)) {
     validateField(l, fail)
+  } else if (isStrangeGoal(g)) {
+    validateStrange(l, fail)
   } else if (!num(g.altitudeKm) || g.altitudeKm <= 0) fail('goal.altitudeKm')
   validateVoyage(l.voyage, g, fail)
   validateRealOrbit(l, fail)
@@ -615,7 +629,7 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     }
     if (g.inclinationDeg !== undefined && !(num(g.inclinationDeg) && g.inclinationDeg >= 0 && g.inclinationDeg <= 180)) fail('goal.inclinationDeg')
     for (const k of ['argPeriapsisDeg', 'raanDeg'] as const) if (g[k] !== undefined && !(num(g[k]) && g[k]! >= 0 && g[k]! < 360)) fail(`goal.${k}`)
-  } else if (g.type !== 'altitude' && g.type !== 'groundtrack' && g.type !== 'predict' && g.type !== 'slot' && g.type !== 'entry' && g.type !== 'landing' && g.type !== 'rendezvous' && !isVoyageGoal(g) && !isRealOrbitGoal(g) && !isHeavyGoal(g) && !isLanderGoal(g) && !isFieldGoal(g)) {
+  } else if (g.type !== 'altitude' && g.type !== 'groundtrack' && g.type !== 'predict' && g.type !== 'slot' && g.type !== 'entry' && g.type !== 'landing' && g.type !== 'rendezvous' && !isVoyageGoal(g) && !isRealOrbitGoal(g) && !isHeavyGoal(g) && !isLanderGoal(g) && !isFieldGoal(g) && !isStrangeGoal(g)) {
     fail(`unknown goal type ${String((g as { type?: unknown }).type)}`)
   }
   if (l.start && !(l.start.type === 'orbit' && num(l.start.altitudeKm) && l.start.altitudeKm >= 150 && num(l.start.inclinationDeg))) fail('start')
@@ -724,7 +738,7 @@ function loadActs(files: ActFile[]) {
   return { sites, acts }
 }
 
-const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act7 as ActFile, act8 as ActFile, act9 as ActFile, act10 as ActFile, act13 as ActFile])
+const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act7 as ActFile, act8 as ActFile, act9 as ActFile, act10 as ActFile, act11 as ActFile, act13 as ActFile])
 
 export const ACTS: readonly Act[] = DATA.acts
 /** Every playable level, in campaign order. */
@@ -814,6 +828,7 @@ export function goalApsides(level: LevelMeta): { ap: number; pe: number } {
     return { ap: h, pe: h }
   }
   if (isHeavyGoal(g)) return { ap: g.periapsisMinKm * 1000, pe: g.periapsisMinKm * 1000 }
+  if (isStrangeGoal(g)) return strangeApsides(g)
   return { ap: (g.apoapsisKm ?? g.altitudeKm) * 1000, pe: (g.periapsisKm ?? g.altitudeKm) * 1000 }
 }
 
@@ -870,6 +885,11 @@ export function ellipseFromCircularBurns(rs: number, rp: number, ra: number, mu 
  * Phasing:  the along-track burn that lines the ground track up + allowance.
  * None:     a prediction level flies no burn (the allowance only).
  */
+/** The level begins in orbit (Act III's `start`, or an Act XI goal's parking orbit, 42): only the upper stages fly. */
+export function startsInOrbit(level: LevelMeta): boolean {
+  return Boolean(level.start) || (isStrangeGoal(level.goal) && level.goal.startAltKm !== undefined)
+}
+
 export function levelNeed(level: LevelMeta, site: LaunchSite = getSite(DEFAULT_SITE_ID), plan: FlightPlanChoice = {}): Need {
   const loss = level.lossAllowanceKmS * 1000
   const { ap, pe } = goalApsides(level)
@@ -887,6 +907,7 @@ export function levelNeed(level: LevelMeta, site: LaunchSite = getSite(DEFAULT_S
     return { kind: 'transfer', ideal, losses: loss, spin: 0, total: ideal + loss, burns: n ? n.dv.map(Math.abs) : [] }
   }
   if (isHeavyGoal(level.goal)) return heavyNeed(level.goal, loss)
+  if (isStrangeGoal(level.goal)) return strangeNeed({ body: level.body, goal: level.goal }, loss, plan)
   if (level.goal.type === 'rendezvous') {
     // The impulsive Δv of the plan the player chose (Act V planners), plus the allowance.
     const ideal = rendezvousIdealDv(level, plan, MU)

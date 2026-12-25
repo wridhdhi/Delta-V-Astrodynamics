@@ -11,10 +11,11 @@ import type { VehicleConfig } from '@/sim/vehicle'
 /**
  * How the payload reaches its orbit: Stage 2 inserts it (direct), a solid
  * kick motor, a restartable biprop tug, a dispenser that releases several
- * smallsats, or (on another world) a lander or an aeroshell.
+ * smallsats, (on another world) a lander or an aeroshell, or (Act XI · 38,
+ * where a second of Stage 1 is too much) the payload's RCS quads alone.
  */
-export type DeliveryKind = 'direct' | 'kick' | 'tug' | 'dispenser' | 'lander' | 'aeroshell'
-export const DELIVERY_KINDS: readonly DeliveryKind[] = ['direct', 'kick', 'tug', 'dispenser', 'lander', 'aeroshell']
+export type DeliveryKind = 'direct' | 'kick' | 'tug' | 'dispenser' | 'lander' | 'aeroshell' | 'rcs'
+export const DELIVERY_KINDS: readonly DeliveryKind[] = ['direct', 'kick', 'tug', 'dispenser', 'lander', 'aeroshell', 'rcs']
 
 /** The parts a build level offers. The first of each list is the level's default. */
 export interface BuildSpec {
@@ -48,6 +49,7 @@ export function deliveryOf(c: VehicleConfig): DeliveryKind {
   if (c.tug) return 'tug'
   if (c.kick) return 'kick'
   if (c.lander) return LANDERS[c.lander.kind].aeroshell ? 'aeroshell' : 'lander'
+  if (c.rcs && c.sat) return 'rcs'
   return 'direct'
 }
 
@@ -105,5 +107,10 @@ export function buildConfig(out: VehicleConfig, level: BuildLevel, chosen: Vehic
     out.payloadId = 'smallsat'
   }
   if (fly === 'lander' || fly === 'aeroshell') out.lander = { kind: DELIVERY_LANDER[fly], descentFill: 1, ascentFill: 1 }
+  // The RCS quads on the payload, on a full tank of hydrazine (the satellite's own).
+  if (fly === 'rcs') {
+    out.rcs = true
+    out.sat = { fuelFraction: 1 }
+  }
   return out
 }

@@ -8,6 +8,7 @@ import { ProgressLine, Sparkline } from './parts'
 import { RendezvousTelemetry } from './RendezvousTelemetry'
 import { fmtVoyageDistance } from '@/game/voyageHud'
 import { LanderTelemetry } from './LanderPanels'
+import { fmtDistance, fmtSpeed } from '@/game/strangeHud'
 
 export function TelemetryCard({ hud }: { hud: FlightHud }) {
   // Orbit zoom swaps the ascent read-outs (q, pitch) for orbit ones (e, i), as in the mockups.
@@ -25,7 +26,9 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
   const fmtLoss = (x: number) => (small ? fmtSmallMs(x) : fmtKms(x))
   // A voyage: distances about whichever body the conic is about, far out in Gm or AU.
   const vy = hud.voyage
-  const dist = (m: number) => (vy && Math.abs(m) >= 1e9 ? fmtVoyageDistance(m) : `${fmtFixed(m / 1000, 1)} km`)
+  // Act XI · Pebble: a whole orbit is 15 cm/s and 120 m: metres and cm/s, not 0.0 km and 0.00 km/s.
+  const micro = hud.ext?.kind === 'strange' && hud.speed < 1
+  const dist = (m: number) => (micro ? fmtDistance(m) : vy && Math.abs(m) >= 1e9 ? fmtVoyageDistance(m) : `${fmtFixed(m / 1000, 1)} km`)
   // Act X: about the barycentre of two stars, where no body is: radii from it, not altitudes.
   const bary = hud.field?.level === 'X' ? hud.field.distance.m - hud.alt : null
   const apsis = (alt: number) => (bary === null ? dist(alt) : fmtVoyageDistance(alt + bary))
@@ -46,7 +49,7 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
         <Cell label={bary !== null ? 'From barycentre' : 'Altitude'} value={apsis(hud.alt)}>
           <Sparkline values={h.alt} />
         </Cell>
-        <Cell label="Velocity" value={`${fmtKms(hud.speed)} km/s`}>
+        <Cell label="Velocity" value={micro ? fmtSpeed(hud.speed) : `${fmtKms(hud.speed)} km/s`}>
           <Sparkline values={h.speed} />
         </Cell>
         <Cell label="Apoapsis" value={escape ? (vy || bary !== null ? 'hyperbolic' : 'escape') : apsis(hud.apAlt)}>

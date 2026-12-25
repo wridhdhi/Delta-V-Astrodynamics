@@ -59,7 +59,7 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
     ? { label: hud.field.level === 'IX' ? 'Earth–Moon field' : hud.field.level === 'XIII' ? 'Mid-mission' : 'Two-star field', dot: hud.result?.outcome === 'success' ? ('emerald' as const) : ('ink' as const) }
     : hud.voyage
     ? { label: `About ${hud.voyage.bodyName}`, dot: hud.voyage.inTargetSoi ? ('emerald' as const) : ('ink' as const) }
-    : hud.stages.sat.present
+    : hud.stages.sat.present && hud.ext?.kind !== 'strange'
     ? { label: 'In GEO', dot: 'emerald' as const }
     : {
         stowed: { label: 'Stowed' },
@@ -91,7 +91,7 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
       <div className="flex items-center justify-between">
         <h2 className="text-md font-semibold">Vehicle</h2>
         <span className="text-xs text-muted">
-          Mass {fmtTonnes(hud.mass)} · TWR{hud.startsInOrbit ? ' vac' : ''} {hud.twr.toFixed(hud.twr > 0 && hud.twr < 0.1 ? 4 : 2)}
+          Mass {fmtTonnes(hud.mass)} · TWR{hud.startsInOrbit ? ' vac' : ''} {hud.twr >= 1000 ? Math.round(hud.twr).toLocaleString('en-US') : hud.twr.toFixed(hud.twr > 0 && hud.twr < 0.1 ? 4 : 2)}
         </span>
       </div>
 
