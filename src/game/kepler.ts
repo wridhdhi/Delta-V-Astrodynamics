@@ -18,6 +18,7 @@ import { voyageCard, type VoyageCardContext } from './voyageCards'
 import type { LanderFlight } from './lander'
 import { landerCard } from './landerCards'
 import type { FieldFlight } from './fieldFlight'
+import { sloshCard } from './sloshCards'
 
 export interface KeplerCard {
   type: SimEventType
@@ -682,6 +683,8 @@ function phasingCard(type: SimEventType, sim: Simulation, ph: NonNullable<Kepler
 }
 
 export function keplerCard(type: SimEventType, sim: Simulation, ev: SimEvent, ctx: KeplerContext = {}): KeplerCard | null {
+  // Slosh: settling, ullage and starvation (a level puts 'ullage' or 'starve' on its rail).
+  if (type === 'ullage' || type === 'starve') return sloshCard(type, sim, ev)
   if (ctx.voyage) return voyageCard(type, sim, ev, ctx.voyage, ctx.occurrence ?? 1)
   if (ctx.lander) return landerCard(type, sim, ev, ctx.lander, ctx.occurrence ?? 1)
   if (ctx.field) return ctx.field.card(type, ev, ctx.occurrence ?? 1)

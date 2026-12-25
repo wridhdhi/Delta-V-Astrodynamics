@@ -59,6 +59,8 @@ export interface VehicleConfig {
    * diameter of the probe's descent canopy, m (Titan).
    */
   lander?: { kind: LanderKind; descentFill: number; ascentFill: number; chuteM?: number }
+  /** Anti-slosh ring baffles in the Stage 1 and Stage 2 tanks: more slosh damping on full-fluid levels (sim/fluid.ts SLOSH_ZETA). */
+  baffles?: boolean
 }
 
 export const DEFAULT_VEHICLE: VehicleConfig = {

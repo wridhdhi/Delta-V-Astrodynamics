@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import type { FlightHud, StageRow } from '@/game/hud'
+import type { TankHud } from '@/game/tankHud'
 import { fmtVoyageDistance } from '@/game/voyageHud'
 import { LanderVehicle } from './LanderPanels'
 import { cn } from '@/lib/utils'
 import { TARGET_MARGIN } from '@/store/design'
+import { fuel } from '@/styles/tokens'
 import { fmtKms, fmtPct, fmtTonnes } from '../format'
 import { ProgressLine } from './parts'
+import { TankCutaway, type TankBadge } from './TankCutaway'
 
 const ROWS = [
   { id: 'sat', label: 'Thrusters', tone: 'emerald' },
@@ -16,8 +19,10 @@ const ROWS = [
   { id: 'boosters', label: 'Boosters', tone: 'emerald' },
 ] as const
 
-function stagePill(row: StageRow, ullage: string | null): { label: string } & Pick<BadgeProps, 'tone' | 'dot' | 'className'> {
+function stagePill(row: StageRow, ullage: string | null, tank?: TankHud): { label: string } & Pick<BadgeProps, 'tone' | 'dot' | 'className'> {
   if (!row.present) return { label: 'None', tone: 'dim' }
+  // Full-fluid levels: gas reaching the outlet throttles the engine down.
+  if (tank && row.status === 'burning' && tank.coverage < 1) return { label: 'Starved', tone: 'red' }
   // Propellant floating in the tank: RCS pushes it down before the engine can light.
   if (ullage === row.id && row.status !== 'separated') return { label: 'Ullage', dot: 'orange' }
   switch (row.status) {
@@ -26,7 +31,8 @@ function stagePill(row: StageRow, ullage: string | null): { label: string } & Pi
     case 'ready':
       return { label: 'Ready', dot: 'emerald' }
     case 'shutdown':
-      return row.fuelKg > 0 ? { label: 'Idle', dot: 'ink' } : { label: 'Empty' }
+      // What the outlet cannot draw (full-fluid levels) is not fuel to idle on.
+      return row.fuelKg > 0 && !(tank && tank.fill <= tank.residual + 1e-9) ? { label: 'Idle', dot: 'ink' } : { label: 'Empty' }
     case 'separated':
       return { label: 'Separated', tone: 'dim' }
   }
@@ -77,9 +83,11 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
   const slack = hud.secondStarLabel ? 5 : 0
   const short = !goalMet && hud.margin !== null && hud.margin < 0 && hud.dvToGoal - hud.dvLeft > slack
   const secondNote = hud.secondStarLabel ? `★★ needs ${hud.secondStarLabel}` : null
+  // The liquid stages listed above, cut open (Stage 1 then Stage 2).
+  const tanks = hud.tanks.filter((t) => rows.some((r) => r.id === t.id) && hud.stages[t.id].status !== 'separated')
 
   return (
-    <section className="flex h-[296px] flex-col gap-2.5 p-4" aria-label="Vehicle">
+    <section className={cn('flex flex-col gap-2.5 p-4', tanks.length ? 'h-[348px]' : 'h-[296px]')} aria-label="Vehicle">
       <div className="flex items-center justify-between">
         <h2 className="text-md font-semibold">Vehicle</h2>
         <span className="text-xs text-muted">
@@ -97,7 +105,7 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
         {rows.map((r) => {
           const row = hud.stages[r.id]
           const gone = !row.present || row.status === 'separated'
-          const pill = ld && r.id === 's1' && ld.burn ? { label: `${ld.engines}/${ld.engineCount} lit`, tone: 'orange' as const } : stagePill(row, hud.ullage)
+          const pill = ld && r.id === 's1' && ld.burn ? { label: `${ld.engines}/${ld.engineCount} lit`, tone: 'orange' as const } : stagePill(row, hud.ullage, hud.tanks.find((t) => t.id === r.id))
           return (
             <StageLine key={r.id} label={vy && r.id === 'kick' ? 'Departure stage' : vy && r.id === 'sat' ? 'Ion engine' : en && r.id === 'kick' ? 'Retro pack' : ld ? 'Stage 1 · booster' : hud.rendezvous && r.id === 'sat' ? 'Hydrazine tank' : r.label} muted={gone} pill={pill}>
               {gone ? (
@@ -124,6 +132,14 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
           </StageLine>
         ))}
       </div>
+
+      {tanks.length > 0 && (
+        <div className="flex gap-3 border-t border-line pt-2.5" aria-label="Propellant">
+          {tanks.map((t) => (
+            <TankCutaway key={t.id} tank={t} label={t.id === 's1' ? 'Stage 1 tank' : 'Stage 2 tank'} color={t.id === 's1' ? fuel.stage1 : fuel.stage2} badge={tankBadge(t, hud)} />
+          ))}
+        </div>
+      )}
 
       <div className="mt-auto grid grid-cols-2 gap-2.5 border-t border-line pt-3">
         <Stat label="Δv left" value={dv(hud.dvLeft)} unit={unit} />
@@ -174,6 +190,15 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
       </div>
     </section>
   )
+}
+
+/** Starved while it runs; Ullage when a relight now would draw gas (or the RCS is settling it). */
+function tankBadge(t: TankHud, hud: FlightHud): TankBadge | null {
+  const status = hud.stages[t.id].status
+  if (status === 'burning' && t.coverage < 1) return { label: 'Starved', tone: 'red' }
+  if (hud.ullage === t.id) return { label: 'Ullage', dot: 'orange' }
+  if (status === 'burning' || status === 'separated' || t.fill <= t.residual + 1e-9) return null
+  return !t.settled || t.coverage < 1 ? { label: 'Ullage', dot: 'orange' } : null
 }
 
 function chutePill(phase: string, windowOpen: boolean): ReturnType<typeof stagePill> {

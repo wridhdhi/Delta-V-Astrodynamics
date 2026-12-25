@@ -148,7 +148,7 @@ export function boosterStep(sim: Simulation, set: BoosterSettings, g: BoosterGui
       // While the ullage thrusters settle the propellant nothing moves the impact point yet.
       const lit = sim.isBurning('s1')
       // Done on the pad, or once the miss clearly grows again (the closest this burn can bring it is behind).
-      if (s.stages.s1.fuel <= 0 || (lit && (miss < BOOSTBACK_DONE || miss > g.lastMiss + 200 + 0.01 * g.lastMiss))) {
+      if (s.stages.s1.fuel <= sim.residual('s1') || (lit && (miss < BOOSTBACK_DONE || miss > g.lastMiss + 200 + 0.01 * g.lastMiss))) {
         sim.endBoosterBurn()
         g.phase = 'coast'
         return
@@ -169,7 +169,7 @@ export function boosterStep(sim: Simulation, set: BoosterSettings, g: BoosterGui
     }
     case 'entry': {
       sim.setTargetDirection(tailFirst)
-      if (speed <= BOOSTER.entrySpeed || s.stages.s1.fuel <= 0 || b.burn !== 'entry') {
+      if (speed <= BOOSTER.entrySpeed || s.stages.s1.fuel <= sim.residual('s1') || b.burn !== 'entry') {
         sim.endBoosterBurn()
         g.prediction = null
         g.phase = 'descent'

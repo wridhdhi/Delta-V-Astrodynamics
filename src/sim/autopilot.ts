@@ -320,8 +320,8 @@ function steer(sim: Simulation, set: AutopilotSettings, pitch: number, heading: 
 /** The liquid stage that would burn next: S1 while it has fuel, else S2. */
 function burnStage(sim: Simulation): StageId | null {
   const st = sim.state.stages
-  if (st.s1.attached && st.s1.fuel > 0) return 's1'
-  if (st.s2.attached && st.s2.fuel > 0) return 's2'
+  if (st.s1.attached && st.s1.fuel > sim.residual('s1')) return 's1'
+  if (st.s2.attached && st.s2.fuel > sim.residual('s2')) return 's2'
   // A departure stage under the probe (Act VI): its liquid engine relights for each burn.
   if (sim.departure && st.kick.attached && st.kick.fuel > 0) return 'kick'
   // A satellite on its own flies on its thrusters.
@@ -414,7 +414,7 @@ function autoStage(sim: Simulation, set: AutopilotSettings, alt: number) {
   }
   const st = sim.state.stages
   if (st.boosters.attached && st.boosters.ignited && st.boosters.fuel <= 0) sim.separateBoosters()
-  if (!st.boosters.attached && st.s1.attached && st.s1.ignited && st.s1.fuel <= 0) sim.stage()
+  if (!st.boosters.attached && st.s1.attached && st.s1.ignited && st.s1.fuel <= sim.residual('s1')) sim.stage()
   if (sim.state.fairingAttached && alt > set.fairingAltitude && sim.dynamicPressure() < set.fairingMaxQ) {
     sim.jettisonFairing()
   }
