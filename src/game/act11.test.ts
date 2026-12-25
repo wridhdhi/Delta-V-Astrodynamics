@@ -220,3 +220,52 @@ describe('Act XI · 11.3 Lead Moon', () => {
     expect(r.strange!.peAlt).toBeGreaterThanOrEqual(50_000)
   })
 })
+
+describe('Act XI · 11.4 Soup', () => {
+  const b = BODIES.soup
+
+  it('3 bar of nitrogen at 90 K under 1.4 m/s²: 11.2 kg/m³ at the surface, a 19 km scale height', () => {
+    expect(b.mu / b.radius ** 2).toBeCloseTo(1.4, 10)
+    const air = b.atmosphere!
+    expect(air.density(0)).toBeCloseTo(3e5 / (296.8 * 90), 6)
+    expect(air.density(0) / 1.225).toBeGreaterThan(9)
+    expect(air.pressureRatio(0)).toBeCloseTo(3e5 / 101_325, 6)
+    // e-folding over one scale height.
+    expect(air.density(19_084) / air.density(0)).toBeCloseTo(Math.exp(-1), 2)
+    // 80 km up it is still denser than Earth's air at 15 km (0.19 kg/m³).
+    expect(air.density(80_000)).toBeGreaterThan(0.15)
+  })
+
+  it('the default, liquid strap-ons and a 12° kick: a flat turn, drag loss over 1.3 km/s, fails on losses', () => {
+    const s = session('11.4')
+    expect(s.strange!.plan.kickDeg).toBe(12)
+    const { r } = fly(s)
+    expect(r.outcome).toBe('fail')
+    expect(r.reason).toBe('losses')
+    expect(r.strange!.losses.drag).toBeGreaterThanOrEqual(1300)
+  })
+
+  it('no strap-ons and a 2° kick: out of the soup first, total losses under 1.5 km/s: ★★★', () => {
+    const s = session('11.4', pick('11.4', 'boosters', 'none'), { strangeKickDeg: 2 })
+    const { r } = fly(s)
+    expect(r.outcome).toBe('success')
+    expect(r.stars?.stars).toBe(3)
+    const x = r.strange!
+    expect(x.peAlt).toBeGreaterThanOrEqual(300_000)
+    expect(x.losses.gravity + x.losses.drag + x.losses.steering).toBeLessThan(1500)
+  })
+
+  it('the same steep turn on liquid strap-ons reaches orbit with more drag: ★★', () => {
+    const { r } = fly(session('11.4', DEFAULT_VEHICLE, { strangeKickDeg: 2 }))
+    expect(r.outcome).toBe('success')
+    expect(r.stars?.stars).toBe(2)
+  })
+
+  it('a vacuum-nozzle Stage 1 gives no thrust at 3 bar: no liftoff', () => {
+    const c = pick('11.4', 's1', 'keroloxVac', pick('11.4', 'boosters', 'none'))
+    const { r } = fly(session('11.4', c, { strangeKickDeg: 2 }))
+    expect(r.outcome).toBe('fail')
+    expect(r.reason).toBe('no-liftoff')
+    expect(r.strange!.twr).toBe(0)
+  })
+})

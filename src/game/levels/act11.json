@@ -5,7 +5,8 @@
   "sites": [
     { "id": "pebble-pad", "name": "Pebble", "latitudeDeg": 0 },
     { "id": "spinner-equator", "name": "Spinner Equator", "latitudeDeg": 0 },
-    { "id": "leadmoon-pad", "name": "Lead Moon", "latitudeDeg": 0 }
+    { "id": "leadmoon-pad", "name": "Lead Moon", "latitudeDeg": 0 },
+    { "id": "soup-shore", "name": "Soup Shore", "latitudeDeg": 0 }
   ],
   "levels": [
     {
@@ -111,7 +112,42 @@
         "label": "21 t or more of Stage 2 propellant left in orbit"
       }
     },
-    { "id": "11.4", "name": "Soup", "brief": "Low gravity under very thick air.", "planned": true },
+    {
+      "id": "11.4",
+      "name": "Soup",
+      "brief": "Low gravity under air nine times denser than Earth's: drag, not gravity, is the enemy.",
+      "text": "Soup is a cold world 4,000 km across under three bar of nitrogen at 90 K: Titan's air, twice as thick. At the surface it is 11.2 kg/m³, nine times Earth's. Gravity is only 1.4 m/s², so the air thins slowly: its scale height is 19 km, and 80 km up it is still denser than Earth's air at 15 km. An orbit has to clear it at 300 km, where circular speed is 1.55 km/s, and the stack carries several times the Δv it needs. Drag is the problem. A flat gravity turn spends its climb in the soup: the drag loss passes 1.3 km/s and the flight is called off. Kick over only a degree or a few and climb out first; the liquid engines throttle back to hold the dynamic pressure under 60 kPa. Strap-ons do not help here. The stack already has a thrust-to-weight near 9, and their mass and the speed they give low down only add drag. A vacuum-nozzle Stage 1 gives no thrust at all at three bar. ★★★: total losses under 1.5 km/s.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 300,
+        "aimAltKm": 320,
+        "dragMaxKmS": 1.3,
+        "maxQkPa": 60,
+        "plan": { "kickDeg": { "min": 1, "max": 20, "default": 12 } }
+      },
+      "body": "soup",
+      "sites": ["soup-shore"],
+      "build": {
+        "payloads": ["relay1"],
+        "deliveries": ["direct"],
+        "boosters": ["liquid"],
+        "engines": ["kerolox", "keroloxVac"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 1.5,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": true,
+        "circularize": false
+      },
+      "breakpoints": ["liftoff", "booster-sep", "meco", "seco"],
+      "precision": {
+        "metric": "lossesKmS",
+        "max": 1.5,
+        "label": "losses under 1.5 km/s"
+      }
+    },
     { "id": "11.5", "name": "Tidal Lock", "brief": "A moon close to Jupiter, with a small Hill sphere.", "planned": true }
   ]
 }

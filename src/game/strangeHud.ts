@@ -167,7 +167,7 @@ export function strangeFailText(r: FlightResult): { title: string; text: string 
   if (r.reason === 'losses') {
     return {
       title: 'Drag losses over the limit',
-      text: `${fmtSpeed(x.losses.drag)} went into pushing air. The air here is ten times Earth’s at the surface and thins slowly in the low gravity: a flat turn stays in it. Climb steeply out of the soup first.`,
+      text: `${fmtSpeed(x.losses.drag)} went into pushing air. The air here is nine times Earth’s at the surface and thins slowly in the low gravity: a flat turn stays in it. Climb steeply out of the soup first.`,
     }
   }
   return null

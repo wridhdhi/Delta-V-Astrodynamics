@@ -28,14 +28,15 @@
 import { BODIES, bodyState, type BodyId } from '@/sim/bodies'
 import { thirdBodyAcceleration } from '@/sim/cr3bp'
 import { RCS_AXIS_FORCE } from '@/sim/rcs'
-import type { Simulation } from '@/sim/simulation'
+import { Q_ALPHA_LIMIT, type Simulation } from '@/sim/simulation'
 import { escapeSpeed, hillRadius, PROGRADE_STABLE_FRACTION, STRANGE_WORLDS, type StrangeBodyId } from '@/sim/strangeWorlds'
 import { PerturbedCoast } from '@/sim/threeBodyCoast'
 import { cross3, dot3, len3, normalize3, quatRotateInv, type Vec3 } from '@/sim/vec3'
 import { G0 } from '@/sim/constants'
 import { stateFromElements } from '@/sim/orbit'
 import { deliveryOf } from './buildSpec'
-import { buildVehicle, deltaVBudget, stackFromSpec, type VehicleConfig } from '@/sim/vehicle'
+import { buildVehicle, deltaVBudget, stackFromSpec, type StageSpec, type VehicleConfig } from '@/sim/vehicle'
+import { ispAt } from '@/sim/atmosphere'
 
 /** The flight's goal: a closed orbit about the level's body, inside these limits. */
 export interface StrangeGoal {
@@ -89,8 +90,17 @@ export type StrangeMode = 'rcs' | 'burst' | 'ascent' | 'transfer'
 
 /** Seconds on the pad with the engines lit and no climb before it counts as no liftoff (heavy.ts). */
 const NO_LIFTOFF_S = 4
-/** Air-relative speed the pitch kick starts at, m/s. */
+/** Air-relative speed the pitch kick starts at, m/s, or sooner where the air is thick: at this dynamic pressure, Pa (Soup). */
 const KICK_SPEED = 40
+const KICK_Q = 1000
+/** In the air the flight computer keeps q·α under this share of the airframe's limit. */
+const Q_ALPHA_SHARE = 0.5
+/** The engines stop for the coast to apoapsis only below this dynamic pressure, Pa. */
+const COAST_Q = 500
+/** Least throttle while holding the apoapsis in thick air. */
+const HOLD_THROTTLE_MIN = 0.01
+/** Dynamic pressure, Pa, at which that least throttle has risen to Q_THROTTLE_MIN. */
+const HOLD_FULL_Q = 20_000
 /** Stage 2's vertical-speed hold, s (heavy.ts). */
 const HOLD_TAU = 40
 /**
@@ -228,6 +238,8 @@ export class StrangeFlight {
   private ignitedAt: number | null = null
   private kicked = false
   private ascent: 'climb' | 'coast' | 'circ' = 'climb'
+  private holdThr = 1
+  private lastT: number | null = null
   private cut = false
   private maxAlt = 0
   private maxR = 0
@@ -248,7 +260,11 @@ export class StrangeFlight {
     const R = this.numbers.radius
     this.rT = R + (this.plan.altKm ?? goal.aimAltKm ?? goal.periapsisMinKm) * 1000
     const m0 = sim.mass()
-    const thrust = (spec.boosters ? spec.boosters.thrustVac : 0) + spec.s1.thrustVac
+    // Liftoff thrust at the pad's air pressure (vacuum on airless worlds; on Soup, 3 bar, a vacuum bell gives none).
+    const air = BODIES[sim.state.body].atmosphere
+    const pr = air ? air.pressureRatio(0) : 0
+    const sl = (st: StageSpec | null) => (st && st.fuelMass > 0 ? st.mdot * G0 * ispAt(st.engine.ispSl, st.engine.ispVac, pr) : 0)
+    const thrust = sl(spec.boosters) + sl(spec.s1)
     this.twr = thrust / (m0 * Math.max(1e-12, this.numbers.g - this.numbers.spinAccel))
     this.rcsStart = sim.state.stages.sat.fuel
     if (this.mode === 'transfer') {
@@ -432,10 +448,26 @@ export class StrangeFlight {
     // Once the apoapsis reaches the aim height the liquids stop and the stack coasts up to it, then burns
     // along the horizon there until the periapsis clears the goal. On Spinner, where the spin already gives
     // most of orbital speed, a burn straight on at T/W 3 would throw it onto an escape path.
-    if (this.ascent === 'climb' && !s.landed && (el.e >= 1 || el.apAlt >= this.aimAlt)) this.ascent = 'coast'
+    // Not in thick air, though: engines off there, the gimbal goes with them, and an unstable airframe
+    // turns across the flow and breaks up (Soup at 80 km is still denser than Earth's air at 15 km).
+    if (this.ascent === 'climb' && !s.landed && (el.e >= 1 || el.apAlt >= this.aimAlt) && sim.dynamicPressure() <= COAST_Q) this.ascent = 'coast'
     if (this.ascent === 'coast' && this.circNow(el)) this.ascent = 'circ'
     const solidOn = st.boosters.attached && sim.isBurning('boosters') && sim.stageSpec('boosters')!.engine.solid
-    sim.setThrottle(this.ascent === 'coast' ? 0 : this.qThrottle())
+    // Past the aim but still in thick air: thrust only what drag takes away (the apoapsis holds at the aim,
+    // an integral loop on its error), so the engines stay lit and the gimbal keeps the nose on the airflow.
+    const pastAim = this.ascent === 'climb' && !s.landed && el.e < 1 && el.apAlt >= this.aimAlt
+    if (pastAim) {
+      const err = (this.aimAlt - el.apAlt) / this.aimAlt
+      const dt = this.lastT === null ? 0 : s.t - this.lastT
+      // The floor rises with the dynamic pressure: the gimbal needs thrust to hold the nose against the air.
+      const floor = Math.min(Q_THROTTLE_MIN, Math.max(HOLD_THROTTLE_MIN, (Q_THROTTLE_MIN * sim.dynamicPressure()) / HOLD_FULL_Q))
+      this.holdThr = Math.min(1, Math.max(floor, this.holdThr + dt * 0.5 * err))
+      sim.setThrottle(Math.min(this.qThrottle(), Math.max(floor, this.holdThr + 2 * err)))
+    } else {
+      if (this.ascent === 'climb') this.holdThr = this.qThrottle()
+      sim.setThrottle(this.ascent === 'coast' ? 0 : this.qThrottle())
+    }
+    this.lastT = s.t
     const s2On = !st.s1.attached && st.s2.attached
     if ((s2On && this.ascent === 'climb') || this.ascent === 'circ' || (this.ascent === 'coast' && solidOn)) {
       // Hold the vertical speed toward the aim height (heavy.ts), pitched from the horizontal along the track.
@@ -446,36 +478,40 @@ export class StrangeFlight {
       const spec = sim.stageSpec('s2')
       const T = sim.thrust()
       const aT = T > 0 ? T / sim.mass() : spec ? spec.thrustVac / sim.mass() : 1
-      // Toward the vertical speed that closes on the aim height (critically damped: 4τ on the height, τ on the speed).
-      const vrAim = (this.aimAlt - (r - this.R)) / (4 * HOLD_TAU)
+      // Toward the vertical speed that closes on the aim height (critically damped: 4τ on the height, τ on the
+      // speed); above it, level (circularise where it is: diving back down to the aim height under thrust
+      // would throw the far side of the orbit out).
+      const vrAim = Math.max(0, (this.aimAlt - (r - this.R)) / (4 * HOLD_TAU))
       const need = mu / (r * r) - (vt * vt) / r + (vrAim - vr) / HOLD_TAU
       // Pitched down as well as up: with the spin's speed in hand (Spinner) the stack can climb too fast, and only a
       // nose below the horizon takes the vertical speed out while the burn raises the periapsis.
       const pMax = this.goal.pitchMaxSin ?? 0.4
       const sp = Math.max(-pMax, Math.min(pMax, need / aT))
       const cp = Math.sqrt(1 - sp * sp)
-      sim.setTargetDirection([sp * up[0] + cp * along[0], sp * up[1] + cp * along[1], sp * up[2] + cp * along[2]])
+      this.steer([sp * up[0] + cp * along[0], sp * up[1] + cp * along[1], sp * up[2] + cp * along[2]])
       return
     }
     if (this.ascent === 'coast') {
       // Coasting up, engines off: nose along the track, ready to burn.
       const vr = dot3(s.v, up)
       const hv: Vec3 = [s.v[0] - vr * up[0], s.v[1] - vr * up[1], s.v[2] - vr * up[2]]
-      sim.setTargetDirection(len3(hv) > 1 && dot3(hv, head) > 0 ? normalize3(hv) : head)
+      this.steer(len3(hv) > 1 && dot3(hv, head) > 0 ? normalize3(hv) : head)
       return
     }
     // Boosters and Stage 1: up, the kick toward the heading, then along the air-relative velocity.
     const va = sim.relativeVelocity()
     const speed = len3(va)
-    if (speed < KICK_SPEED && !this.kicked) {
-      sim.setTargetDirection(up)
+    const rho0 = this.numbers.air?.rho0 ?? 0
+    const kickAt = rho0 > 0 ? Math.min(KICK_SPEED, Math.sqrt((2 * KICK_Q) / rho0)) : KICK_SPEED
+    if (speed < kickAt && !this.kicked) {
+      this.steer(up)
       return
     }
     const kick = (this.plan.kickDeg * Math.PI) / 180
     const fromVertical = Math.acos(Math.max(-1, Math.min(1, dot3(va, up) / Math.max(speed, 1e-9))))
     if (!this.kicked && fromVertical < kick) {
       const c = Math.cos(kick), sn = Math.sin(kick)
-      sim.setTargetDirection([c * up[0] + sn * head[0], c * up[1] + sn * head[1], c * up[2] + sn * head[2]])
+      this.steer([c * up[0] + sn * head[0], c * up[1] + sn * head[1], c * up[2] + sn * head[2]])
     } else {
       this.kicked = true
       const d = normalize3([va[0], va[1], va[2]])
@@ -491,9 +527,34 @@ export class StrangeFlight {
         const hv: Vec3 = [d[0] - sp * up[0], d[1] - sp * up[1], d[2] - sp * up[2]]
         const along = len3(hv) > 1e-6 ? normalize3(hv) : head
         const c = Math.sqrt(1 - f * f)
-        sim.setTargetDirection([f * up[0] + c * along[0], f * up[1] + c * along[1], f * up[2] + c * along[2]])
-      } else sim.setTargetDirection(d)
+        this.steer([f * up[0] + c * along[0], f * up[1] + c * along[1], f * up[2] + c * along[2]])
+      } else this.steer(d)
     }
+  }
+
+  /**
+   * Point along d; in the air, never farther from the air-relative velocity than the angle of attack the
+   * airframe takes at this dynamic pressure (Q_ALPHA_SHARE of the q·α limit). Soup's air is ten times
+   * Earth's: a kick or a coast with the nose on the horizon breaks the stack up there.
+   */
+  private steer(d: Readonly<Vec3>) {
+    const sim = this.sim
+    const q = sim.dynamicPressure()
+    const va = sim.relativeVelocity()
+    const sp = len3(va)
+    if (q > 1 && sp > 1) {
+      const v: Vec3 = [va[0] / sp, va[1] / sp, va[2] / sp]
+      const a = Math.acos(Math.max(-1, Math.min(1, dot3(d, v))))
+      const aMax = (Q_ALPHA_SHARE * Q_ALPHA_LIMIT) / q
+      if (a > aMax && a > 1e-9) {
+        // Turn from the airflow toward d by aMax (on the great circle between them).
+        const k1 = Math.sin(a - aMax) / Math.sin(a)
+        const k2 = Math.sin(aMax) / Math.sin(a)
+        sim.setTargetDirection(normalize3([k1 * v[0] + k2 * d[0], k1 * v[1] + k2 * d[1], k1 * v[2] + k2 * d[2]]))
+        return
+      }
+    }
+    sim.setTargetDirection(d)
   }
 
   /**

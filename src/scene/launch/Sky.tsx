@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { BODIES } from '@/sim/bodies'
 import { useFlight } from '@/store/flight'
 import { useSettings } from '@/store/settings'
 import { neutral } from '@/styles/tokens'
@@ -46,7 +47,9 @@ export function Sky() {
     const sess = useFlight.getState().session
     let d = 0
     if (useSettings.getState().sky === 'space') {
-      d = sess && view.ready ? skyDarkness(sess.sim.altitude, view.z) : 0
+      // The body's own air where it has one (Soup is still thick 20 km up); airless worlds keep the Earth profile.
+      const air = sess ? BODIES[sess.sim.state.body].atmosphere : null
+      d = sess && view.ready ? skyDarkness(sess.sim.altitude, view.z, air ? air.pressureRatio : undefined) : 0
       if (d < SKY.duskAt) c.bg.copy(c.day).lerp(c.dusk, d / SKY.duskAt)
       else c.bg.copy(c.dusk).lerp(c.space, (d - SKY.duskAt) / (1 - SKY.duskAt))
     } else {
