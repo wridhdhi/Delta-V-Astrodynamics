@@ -23,6 +23,7 @@ import { Smoke } from './Smoke'
 import { GridLabels } from './GridLabels'
 import { Trajectories } from './Trajectories'
 import { VoyageScene } from './VoyageScene'
+import { FieldScene } from './FieldScene'
 import { behindPlanet, PIP, RENDER_OVERLAY, RENDER_PIP, resetCameraRotation, USER_EL_MAX, view } from './view'
 
 /** Scroll-to-zoom sensitivity (zoom stops per wheel pixel). */
@@ -42,7 +43,10 @@ export function LaunchScene() {
   useDragRotate()
   // Act VI: a voyage is drawn about whichever body holds it (VoyageScene); every other level keeps the Earth view.
   const voyage = useFlight((s) => Boolean(s.session?.level.voyage))
+  // Acts IX–X: a three-body or n-body flight is drawn in its own frame (FieldScene).
+  const field = useFlight((s) => Boolean(s.session?.field))
   if (voyage) return <VoyageScene />
+  if (field) return <FieldScene />
   return (
     <>
       <Sky />

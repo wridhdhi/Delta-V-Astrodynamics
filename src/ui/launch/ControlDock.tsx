@@ -114,8 +114,8 @@ function Separation({ hud }: { hud: FlightHud }) {
       </div>
     )
   }
-  if (hud.voyage) {
-    // A voyage (Act VI): the departure stage is the only thing left to drop.
+  if (hud.voyage || hud.field) {
+    // A voyage (Act VI), a three-body or n-body flight (Acts IX–X): the departure stage is the only thing left to drop.
     const dep = hud.stages.kick
     const dropped = dep.present && dep.status === 'separated'
     return (
@@ -275,12 +275,12 @@ function TimeWarp({ hud }: { hud: FlightHud }) {
       <span className="hud-label">Time warp ×</span>
       <div className="seg-track max-w-[320px]" role="radiogroup" aria-label="Time warp">
         {/* The voyage steps (100k×, 1M×) show only on an Act VI voyage. */}
-        {WARP_STEPS.filter((w) => w <= 10_000 || hud.voyage).map((w) => (
+        {WARP_STEPS.filter((w) => w <= 10_000 || hud.voyage || hud.field).map((w) => (
           <Button
             key={w}
             variant="segment"
             size="sm"
-            className={cn('h-[30px] min-w-0 flex-1 px-0 tabular-nums', hud.voyage ? 'text-[10px]' : 'text-xs')}
+            className={cn('h-[30px] min-w-0 flex-1 px-0 tabular-nums', hud.voyage || hud.field ? 'text-[10px]' : 'text-xs')}
             role="radio"
             aria-label={`${w}×`}
             aria-checked={hud.warp === w}

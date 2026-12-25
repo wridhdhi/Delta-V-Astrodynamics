@@ -28,6 +28,7 @@ import { keplerCard, type KeplerCard, type KeplerContext } from './kepler'
 import { padMissM, stagingSnapshot } from './landingPlan'
 import { RendezvousFlight, rendezvousStart, type RendezvousFlown } from './rendezvous'
 import { bodyState, type BodyId } from '@/sim/bodies'
+import { fieldSetup, type FieldFlight, type FieldFlown } from './fieldFlight'
 import { checkVoyageGoal, createVoyageWatch, isVoyageGoal, voyageSetup, voyageVerdict, watchVoyage, type VoyageGoal, type VoyageNumbers, type VoyageSetup, type VoyageWatch } from './voyage'
 import {
   flyableInclinationDeg,
@@ -162,6 +163,8 @@ export interface FlightResult {
   rendezvous: RendezvousFlown | null
   /** Voyage levels: the flight between bodies as flown (see VoyageFlown). */
   voyage: VoyageFlown | null
+  /** Acts IX–X: a flight in a three-body or n-body field (see fieldFlight.ts). */
+  field?: FieldFlown | null
   stars: StarResult
 }
 
@@ -488,6 +491,8 @@ export class FlightSession {
   /** Act VI: the voyage as planned for the player's choices, and what the flight has done so far. */
   readonly voyage: VoyageSetup | null = null
   readonly voyageWatch: VoyageWatch | null = null
+  /** Acts IX–X: the flight's own guidance in a three-body or n-body field. */
+  readonly field: FieldFlight | null = null
 
   constructor(config: VehicleConfig, level: LevelMeta, opts: FlightSessionOptions = {}) {
     // The level decides what flies: Stage 2's residual load, the hardware on top.
@@ -505,11 +510,14 @@ export class FlightSession {
     const voyage = level.voyage ? voyageSetup(level.id, level.voyage, opts.plan) : null
     this.voyage = voyage
     this.voyageWatch = voyage ? createVoyageWatch() : null
+    // Acts IX–X: a three-body or n-body field level starts from its own planned state.
+    const field = fieldSetup(level, opts.plan)
     this.sim = new Simulation(this.spec, {
       inclinationDeg: inclination,
       padLatitudeDeg: this.site.latitudeDeg,
       targetAltitude: aimAltitude,
       ...(voyage && { body: voyage.body, patched: voyage.patched }),
+      ...field?.sim,
     })
     this.planChoice = { ...opts.plan }
     this.needTotal = levelNeed(level, this.site, this.planChoice).total
@@ -528,7 +536,12 @@ export class FlightSession {
       ...opts.autopilot,
     }
     this.breakpointsOn = opts.breakpoints ?? true
-    if (voyage) {
+    if (field) {
+      this.sim.startInOrbit(field.r, field.v, field.keep)
+      this.liftoffR[0] = field.r[0]
+      this.liftoffR[1] = field.r[1]
+      this.liftoffR[2] = field.r[2]
+    } else if (voyage) {
       // In a parking orbit on the departure stage, or a probe already on its way.
       this.sim.startInOrbit(voyage.r, voyage.v, voyage.keep)
       this.liftoffR[0] = voyage.r[0]
@@ -551,8 +564,9 @@ export class FlightSession {
       this.sim.padPosition(0, this.liftoffR)
     }
     if (level.rendezvous && level.start) this.rv = new RendezvousFlight(level, this.sim, this.planChoice)
+    if (field) this.field = field.create(this.sim)
     if (this.autopilot.profile === 'plan' && !opts.autopilot?.plan) {
-      this.autopilot.plan = voyage ? structuredClone(voyage.plan) : planFor(level, this.sim.env.mu, this.planChoice)
+      this.autopilot.plan = voyage ? structuredClone(voyage.plan) : field ? [] : planFor(level, this.sim.env.mu, this.planChoice)
     }
     const g = level.goal
     if (g.type === 'groundtrack') {
@@ -583,8 +597,10 @@ export class FlightSession {
     return this.clock.advance(frameSeconds, this.warp, (dt) => {
       autopilotStep(this.sim, this.autopilot, this.mem)
       this.rv?.beforeStep(dt, input)
+      this.field?.beforeStep(dt, input)
       this.sim.step(dt, input)
       this.rv?.afterStep()
+      this.field?.afterStep()
       this.record()
       this.scanEvents()
       this.judge()
@@ -600,6 +616,7 @@ export class FlightSession {
     let w = this.sim.maxWarp()
     // Rendezvous: stepped (guidance and sensor every step) close in, during burns too.
     if (this.rv) w = this.rv.maxWarp(w)
+    if (this.field) w = this.field.maxWarp(w)
     const t = this.sim.state.t
     const pw = this.passWatch
     if (pw && !pw.done && t >= pw.t1 - 1 && t <= pw.t2) w = Math.min(w, RAILS_ABOVE)
@@ -622,6 +639,7 @@ export class FlightSession {
     let at = Infinity
     if (this.autopilotFlying && this.mem.phase === 'wait') at = Math.min(at, this.mem.nextBurnAt)
     if (this.rv) at = Math.min(at, this.rv.nextEvent())
+    if (this.field) at = Math.min(at, this.field.nextEvent())
     const pw = this.passWatch
     if (pw && t < pw.t1) at = Math.min(at, pw.t1)
     if (this.debris && this.prediction.crossingMet === null) {
@@ -668,7 +686,10 @@ export class FlightSession {
       this.warp = MAX_WARP_VACUUM
       return 0
     }
+    // A three-body coast may stop short on its step budget (sim/threeBodyCoast.ts): not at the stop yet.
+    if (stopped && this.sim.state.t < t + dt - 1e-6) stopped = false
     this.rv?.afterCoast()
+    this.field?.afterCoast()
     this.record()
     this.scanEvents()
     this.judge()
@@ -783,6 +804,7 @@ export class FlightSession {
   /** What the KEPLER cards need to know about this level's goal. */
   private keplerContext(): KeplerContext {
     if (this.voyage && this.level.voyage) return { voyage: { spec: this.level.voyage, numbers: this.voyage.numbers } }
+    if (this.field) return { field: this.field }
     const g = this.level.goal
     const start = this.level.start
     if (g.type === 'entry') return { entry: { gMax: g.gMax, heatBudgetMJ: g.heatLoadMaxMJ } }
@@ -839,6 +861,7 @@ export class FlightSession {
   checkGoal(): GoalCheck {
     const vg = this.level.goal
     if (isVoyageGoal(vg) && this.voyageWatch) return checkVoyageGoal(vg, this.sim, this.voyageWatch, this.burning)
+    if (this.field) return this.field.checkGoal()
     const s = this.sim.state
     const p = this.prediction
     const el = this.sim.elements()
@@ -1027,6 +1050,7 @@ export class FlightSession {
   deltaVToGoal(): number {
     // A voyage: the corrections ahead are measured as they are flown, not estimated.
     if (isVoyageGoal(this.level.goal)) return NaN
+    if (this.field) return this.field.dvToGoal()
     const type = this.level.goal.type
     if (type === 'predict') return 0
     // Entry: the retro pack's load is the deorbit; nothing to add once it has burned.
@@ -1095,6 +1119,11 @@ export class FlightSession {
     if (s.landed) return
     if (this.rv) {
       const v = this.rv.verdict()
+      if (v) this.finish(v.outcome, v.reason)
+      return
+    }
+    if (this.field) {
+      const v = this.field.verdict()
       if (v) this.finish(v.outcome, v.reason)
       return
     }
@@ -1216,6 +1245,7 @@ export class FlightSession {
         missKm: entry.miss === null ? null : entry.miss / 1000,
       },
       voyage: this.voyagePrecision(),
+      field: this.field ? this.field.precision() : null,
       landing: landing && {
         missM: landing.landed ? landing.miss : null,
         landingFuelKg: landing.landed ? landing.landing.fuel : null,
@@ -1255,6 +1285,7 @@ export class FlightSession {
       landing,
       rendezvous,
       voyage: this.voyageFlown(),
+      field: this.field ? this.field.flown() : null,
       stars: starsFor({ goalMet: success, margin, skipped: this.skipped.size, precisionMet: precision.met, secondMet }),
     }
     // Engines off on a win: the goal holds with them shut down.

@@ -43,7 +43,7 @@ export interface VehicleConfig {
    * Departure stage under the probe (Act VI): one liquid engine that relights, with its propellant
    * load 0..1. It flies in the kick motor's place (stage id 'kick'); a level fits one or the other.
    */
-  departure?: { engineId: 'hydrolox' | 'nuclear'; fuelFraction: number }
+  departure?: { engineId: 'hydrolox' | 'nuclear' | 'fusion'; fuelFraction: number }
 }
 
 export const DEFAULT_VEHICLE: VehicleConfig = {

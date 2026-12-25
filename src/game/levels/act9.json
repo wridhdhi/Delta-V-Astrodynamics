@@ -1,0 +1,62 @@
+{
+  "act": "IX",
+  "title": "Three Bodies",
+  "chapter": "11",
+  "levels": [
+    {
+      "id": "9.1",
+      "name": "L1",
+      "brief": "The Jacobi constant and the gate at L1.",
+      "text": "Pathfinder waits in a 200 km parking orbit in the Moon's plane, on its departure stage. In the frame that turns with the Moon, energy is not kept, but the Jacobi constant is: C = 2U − v². Where 2U would be less than C the craft can never go. Those zero-velocity curves fence it in around the Earth, and they part at L1, 58,000 km short of the Moon, when C drops below 3.1883. Pick the TLI in the Design view. The gate opens at 3,090 m/s. Then reach L1 and stop there: an arrival burn makes the craft turn with the Moon.",
+      "goal": { "type": "libration", "point": "L1", "rangeMaxKm": 5000, "speedMaxMs": 50, "withinDays": 30 },
+      "threeBody": {
+        "kind": "l1",
+        "parkingKm": 200,
+        "departure": { "engineId": "hydrolox", "fill": 0.85 },
+        "tli": { "minMs": 3050, "maxMs": 3250, "defaultMs": 3090, "bestMs": 3112.42 }
+      },
+      "hardware": ["departure"],
+      "lossAllowanceKmS": 0.03,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["departure-ignition", "departure-cutoff", "departure-cutoff", "departure-cutoff", "departure-cutoff"],
+      "secondStar": { "metric": "dvOverBestPct", "max": 10, "label": "Δv within 10% of the planner's best" },
+      "precision": { "metric": "dvOverBestPct", "max": 2, "label": "Δv within 2% of the planner's best" }
+    },
+    {
+      "id": "9.2",
+      "name": "Halo L2",
+      "brief": "Station keeping on an unstable orbit.",
+      "text": "Relay-1 has just arrived on a halo orbit around L2, 9,000 km out of the Moon's plane: one lap every 14.8 days, always in view of the Earth. The orbit is unstable. An error grows by a factor of about 1,163 each lap, e-folding in 2.1 days, and the insertion left 0.1 m/s. The navigation knows the velocity to about 1 cm/s. The RCS quads trim only the growing part of the error. Pick how often in the Design view: each trim pays the navigation error again, and between trims the error grows.",
+      "goal": { "type": "station", "rangeMaxKm": 1000, "days": 60 },
+      "threeBody": {
+        "kind": "halo",
+        "halo": { "which": 2, "azKm": 9000, "errorMs": 0.1, "sigmaMs": 0.01, "seed": 9201, "minDays": 1, "maxDays": 7, "defaultDays": 7 }
+      },
+      "hardware": ["sat", "rcs"],
+      "lossAllowanceKmS": 0.005,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["rcs-off", "rcs-off", "rcs-off"],
+      "secondStar": { "metric": "trimDvMs", "max": 5, "label": "trims under 5 m/s" },
+      "precision": { "metric": "trimDvMs", "max": 1, "label": "trims under 1 m/s" }
+    },
+    {
+      "id": "9.3",
+      "name": "Ballistic Capture",
+      "brief": "The long way to the Moon: cheaper, and slower.",
+      "text": "Pathfinder is in a 200 km parking orbit again. A Hohmann transfer reaches the Moon in five days, arrives on a hyperbola and brakes about 820 m/s. The low-energy route loops out to 1.4 million km, where the Sun's tide lifts the perigee to the Moon's orbit, and arrives almost captured. It saves about 90 m/s and takes two and a half months. It works only on the days the Sun is in the right place. The departure stage is loaded for the low-energy route with a little margin. Pick the route and the launch day in the Design view.",
+      "goal": { "type": "lunar-orbit", "altitudeKm": 100, "toleranceKm": 20, "eMax": 0.05, "withinDays": 100 },
+      "threeBody": {
+        "kind": "capture",
+        "parkingKm": 200,
+        "departure": { "engineId": "hydrolox", "fill": 0.565 },
+        "capture": { "lloKm": 100, "epochSunDeg": 125, "defaultRoute": "hohmann", "defaultArc": 19 }
+      },
+      "hardware": ["departure"],
+      "lossAllowanceKmS": 0.03,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["departure-ignition", "departure-cutoff", "departure-cutoff", "departure-cutoff", "departure-cutoff", "departure-cutoff"],
+      "secondStar": { "metric": "lowEnergy", "max": 0.5, "label": "the low-energy route flown" },
+      "precision": { "metric": "dvOverBestPct", "max": 2, "label": "Δv within 2% of the planner's best" }
+    }
+  ]
+}

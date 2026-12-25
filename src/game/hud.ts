@@ -18,6 +18,7 @@ import { getSite, goalApsides, slotPhasing, type LaunchSite, type LevelGoal } fr
 import { DEFAULT_INCLINATION_TOLERANCE, type GoalCheck } from './mission'
 import type { RendezvousHud } from './rendezvous'
 import { voyageHud, type VoyageHud } from './voyageHud'
+import type { FieldHud } from './fieldFlight'
 import {
   HISTORY_KEYS,
   railKey,
@@ -281,6 +282,8 @@ export interface FlightHud {
   rendezvous: RendezvousHud | null
   /** Act VI: the voyage rows (null on other levels). */
   voyage: VoyageHud | null
+  /** Acts IX–X: the three-body / n-body rows (null on other levels). */
+  field: FieldHud | null
   /** Engine burns started so far. */
   burns: number
   goal: GoalCheck | null
@@ -776,13 +779,13 @@ export function buildHud(session: FlightSession): FlightHud {
     throttle: s.throttle,
     sas: s.sas,
     mass: sim.mass(),
-    twr: thrustToWeight(sim, session.level.start !== undefined || session.level.voyage !== undefined),
+    twr: thrustToWeight(sim, session.level.start !== undefined || session.level.voyage !== undefined || session.field !== null),
 
     dvLeft,
     dvToGoal,
     margin,
     secondStarLabel: session.level.secondStar?.label ?? null,
-    startsInOrbit: session.level.start !== undefined || session.level.voyage !== undefined,
+    startsInOrbit: session.level.start !== undefined || session.level.voyage !== undefined || session.field !== null,
 
     losses: { ...s.losses },
     lossTotal: totalLosses(s.losses),
@@ -810,6 +813,7 @@ export function buildHud(session: FlightSession): FlightHud {
     landing: landingHud(session, goal),
     rendezvous: session.rv ? session.rv.hud() : null,
     voyage: voyageHud(session),
+    field: session.field ? session.field.hud() : null,
     burns: session.burns,
     goal: s.landed ? null : session.checkGoal(),
     ...subPoint(s.r, sim.env.rotationRate * s.t),

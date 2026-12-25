@@ -15,6 +15,7 @@ import { DEG, R_EARTH } from '@/sim/constants'
 import type { OrbitElements } from '@/sim/orbit'
 import type { LevelGoal, Precision, PrecisionMetric } from './levels'
 import { isVoyageGoal } from './voyage'
+import { isFieldGoal, type FieldFail, type FieldMetric } from './fieldFlight'
 
 /** Periapsis below this after the final burn fails an orbit flight (spec). */
 export const ORBIT_MIN_PE = 120_000
@@ -100,6 +101,8 @@ export function angleDiffDeg(a: number, b: number): number {
 export function checkGoal(el: OrbitElements, goal: LevelGoal, ctx: GoalContext): GoalCheck {
   // A voyage is checked on its watch of the flight (voyage.ts, through the session).
   if (isVoyageGoal(goal)) return { met: false }
+  // Acts IX–X: the field flight checks its own goal (fieldFlight.ts, through the session).
+  if (isFieldGoal(goal)) return { met: false }
   if (goal.type === 'groundtrack') {
     const pass = ctx.passMiss !== undefined && ctx.passMiss !== null && ctx.passMiss <= goal.missKm * 1000
     return { pass, met: pass && ctx.passDone === true }
@@ -213,6 +216,7 @@ export type FailReason =
   | 'too-low'
   | 'wide-pass'
   | 'weak-flyby'
+  | FieldFail
 
 export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   impact: { title: 'Vehicle lost on impact', text: 'The vehicle hit the ground.' },
@@ -328,6 +332,54 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'Flyby too weak',
     text: 'The probe left the planet with its perihelion above the goal. A wider pass turns v∞ less. Fly closer: smaller rₚ, bigger δ, a bigger change of the orbit around the Sun.',
   },
+  'gate-shut': {
+    title: 'The gate stayed shut',
+    text: 'After the TLI the Jacobi constant was still above C(L1). The zero-velocity curves closed the Earth off from L1: no coasting arc can cross a curve where 2U = C. Burn more: C = 2U − v² falls as the speed grows.',
+  },
+  'short-of-l1': {
+    title: 'Fell short of L1',
+    text: 'The gate was open (C below C(L1)) but the arc never got there. C says where the craft may go, not that it goes: a tangential burn keeps the angular momentum it gives, and the apogee stayed short of L1. A little more TLI lifts it.',
+  },
+  'missed-l1': {
+    title: 'Not at L1',
+    text: 'The arrival burn ended too far from L1 or too fast in the rotating frame. The craft has to be there, and moving with the Moon: v = ω × r.',
+  },
+  'left-halo': {
+    title: 'Left the halo',
+    text: 'The craft drifted more than the limit from the reference halo. The orbit is unstable: an error grows by λ ≈ 1,163 each revolution (e-folding in about 2 days). Trim the unstable mode every few days.',
+  },
+  'missed-moon': {
+    title: 'Missed the Moon',
+    text: 'The arc did not bring the probe to the planned lunar periapsis. A low-energy arc is sensitive: the Sun has to be where the plan put it, on the launch day of the arc.',
+  },
+  'moon-impact': {
+    title: 'Hit the Moon',
+    text: 'The probe came down on the Moon. The periapsis of the arrival was below the surface.',
+  },
+  'no-lunar-orbit': {
+    title: 'Wrong lunar orbit',
+    text: 'After the LOI the orbit about the Moon was outside the goal: not circular at 100 km.',
+  },
+  'too-late': {
+    title: 'Out of time',
+    text: 'The time limit ran out before the goal was met.',
+  },
+  unstable: {
+    title: 'Unstable orbit',
+    text: 'The 300-period preview loses this orbit: the binary kicks it out or into a star. Around a binary, only orbits beyond about the Holman–Wiegert radius survive.',
+  },
+  'star-impact': {
+    title: 'Into a star',
+    text: 'The probe passed inside a star.',
+  },
+  ejected: {
+    title: 'Ejected',
+    text: 'The binary’s pull threw the probe out of the system. Inside the critical radius each close pass of a star changes the orbit a little more, until it escapes.',
+  },
+  'off-orbit': {
+    title: 'Off the chosen orbit',
+    text: 'The probe ended away from the circular orbit picked in the Design view: radius or eccentricity outside the goal.',
+  },
   losses: {
     title: 'Losses over the limit',
     text: 'Gravity, drag and steering losses passed the level limit. Climb out of the thick air sooner, and turn with the velocity, not across it.',
@@ -363,6 +415,8 @@ export interface PrecisionInput {
   rendezvous?: { rangeM: number; fuelKg: number; lateralM: number | null } | null
   /** Voyage read-outs (null: not a voyage): Δv spent (m/s), departure C3 over the window's least (%), perihelion after a flyby (AU). */
   voyage?: { dvSpent: number; c3OverMinPct: number | null; perihelionAu: number | null } | null
+  /** Acts IX–X read-outs (null: not a field level). */
+  field?: Partial<Record<FieldMetric, number>> | null
 }
 
 export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
@@ -415,6 +469,13 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
       return x.voyage?.c3OverMinPct ?? Infinity
     case 'perihelionAu':
       return x.voyage?.perihelionAu ?? Infinity
+    case 'dvOverBestPct':
+    case 'trimDvMs':
+    case 'lowEnergy':
+    case 'insideCriticalPct':
+    case 'radiusOverCriticalPct':
+    case 'transferDays':
+      return x.field?.[metric] ?? Infinity
   }
 }
 

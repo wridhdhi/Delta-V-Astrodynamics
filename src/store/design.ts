@@ -8,6 +8,7 @@ import { loadBuild, saveBuild } from '@/game/save'
 import { ENGINES, type EngineId } from '@/sim/parts'
 import { buildVehicle, DEFAULT_VEHICLE, type VehicleConfig, type VehicleSpec } from '@/sim/vehicle'
 import { voyageBuild, type VoyageChoice } from '@/game/voyage'
+import { isFieldLevel, type FieldChoice } from '@/game/fieldFlight'
 import { currentSiteId, useApp } from './app'
 
 export type DesignPart = 'payload' | 'kick' | 's2' | 's1' | 'boosters'
@@ -43,7 +44,7 @@ interface DesignState {
   /** Act V rendezvous choices the player picked, per level id (revolutions, Lambert cell, burn time, approach speed). */
   rendezvousPlan: Record<string, RendezvousPlan>
   /** Act VI: the voyage choices (TLI, porkchop cell, flyby or capture periapsis), per level id. */
-  voyageChoice: Record<string, VoyageChoice>
+  voyageChoice: Record<string, VoyageChoice & FieldChoice>
 
   select: (p: DesignPart) => void
   setViewMode: (m: ViewMode) => void
@@ -66,7 +67,7 @@ interface DesignState {
   setRetroAt: (levelId: string, t: number) => void
   setLandingAlt: (levelId: string, m: number) => void
   setRendezvousPlan: (levelId: string, patch: RendezvousPlan) => void
-  setVoyageChoice: (levelId: string, patch: VoyageChoice) => void
+  setVoyageChoice: (levelId: string, patch: VoyageChoice & FieldChoice) => void
 }
 
 /** The rendezvous fields of a flight plan (Act V). */
@@ -147,7 +148,7 @@ export function planChoiceFor(
   retroAt: Record<string, number> = useDesign.getState().retroAt,
   landingAlt: Record<string, number> = useDesign.getState().landingAlt,
   rendezvousPlan: Record<string, RendezvousPlan> = useDesign.getState().rendezvousPlan,
-  voyageChoice: Record<string, VoyageChoice> = useDesign.getState().voyageChoice,
+  voyageChoice: Record<string, VoyageChoice & FieldChoice> = useDesign.getState().voyageChoice,
 ): FlightPlanChoice {
   const k = turnRatio[levelId]
   const d = phasingDays[levelId]
@@ -277,7 +278,7 @@ export function useDesignDerived(): DesignDerived {
     const satelliteOnly = level.start?.satelliteOnly === true
     const capsule = Boolean(level.hardware?.includes('capsule'))
     // Act VI: only the departure stage and the probe fly (the launcher is gone).
-    const voyage = Boolean(level.voyage)
+    const voyage = Boolean(level.voyage) || isFieldLevel(level)
     const stats = voyage ? voyageBuild(config, need?.total ?? 1) : evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule)
     // A level with no Δv Need (a prediction) has no margin to speak of.
     const margin = need && need.total > 0 ? stats.margin : null

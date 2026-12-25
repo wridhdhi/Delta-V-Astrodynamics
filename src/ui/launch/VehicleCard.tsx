@@ -46,6 +46,8 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
     ? hud.rendezvous.dock?.contact?.captured
       ? { label: 'Docked', dot: 'emerald' as const }
       : { label: 'Chaser', dot: 'ink' as const }
+    : hud.field
+    ? { label: hud.field.level === 'IX' ? 'Earth–Moon field' : 'Two-star field', dot: hud.result?.outcome === 'success' ? ('emerald' as const) : ('ink' as const) }
     : hud.voyage
     ? { label: `About ${hud.voyage.bodyName}`, dot: hud.voyage.inTargetSoi ? ('emerald' as const) : ('ink' as const) }
     : hud.stages.sat.present
@@ -62,7 +64,7 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
   // A satellite on station (Act III): only its own thrusters are left.
   const satOnly = hud.stages.sat.present
   const vy = hud.voyage
-  const rows = ROWS.filter((r) => (ld ? r.id === 's1' : vy ? r.id === 'kick' || r.id === 'sat' : en ? r.id === 'kick' : satOnly ? r.id === 'sat' : kickFitted ? r.id === 'kick' || r.id === 's2' : r.id !== 'kick' && r.id !== 'sat'))
+  const rows = ROWS.filter((r) => (ld ? r.id === 's1' : vy || hud.field ? r.id === 'kick' || r.id === 'sat' : en ? r.id === 'kick' : satOnly ? r.id === 'sat' : kickFitted ? r.id === 'kick' || r.id === 's2' : r.id !== 'kick' && r.id !== 'sat'))
   // Its budget is tens of m/s: km/s would read 0.04.
   const small = (satOnly && !vy) || en
   const dv = (x: number) => (small ? x.toFixed(en ? 0 : 1) : fmtKms(x))
