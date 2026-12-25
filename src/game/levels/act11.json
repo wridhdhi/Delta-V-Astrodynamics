@@ -3,7 +3,8 @@
   "title": "Strange Worlds",
   "chapter": "13",
   "sites": [
-    { "id": "pebble-pad", "name": "Pebble", "latitudeDeg": 0 }
+    { "id": "pebble-pad", "name": "Pebble", "latitudeDeg": 0 },
+    { "id": "spinner-equator", "name": "Spinner Equator", "latitudeDeg": 0 }
   ],
   "levels": [
     {
@@ -40,7 +41,41 @@
         "label": "e < 0.1: a round orbit"
       }
     },
-    { "id": "11.2", "name": "Spinner", "brief": "Launch from a world spinning near break-up.", "planned": true },
+    {
+      "id": "11.2",
+      "name": "Spinner",
+      "brief": "Launch from a world spinning so fast its equator is most of the way to orbit.",
+      "text": "Spinner is an iron world 9,000 km across (7,450 kg/m³) that turns once every 1.71 hours. Its pull is μ/R² = 9.37 m/s², but at the equator the spin's ω²R takes half of that away, and it carries the pad east at 4.59 km/s. Circular speed 120 km up is 6.41 km/s: launch east and the spin has given seven tenths of it before the engines light. The Need is 2.29 km/s, and Stage 1 alone gets there. Launch west and the stack first has to cancel 4.59 km/s, then build 6.4 km/s the other way: 11.5 km/s, more than any stack you can build. Solid strap-ons cannot be shut down, so they push the apoapsis past the aim; without them the orbit comes out rounder. Pick the heading in the planner and the payload in the builder: ★★★ needs 6 t or more in orbit. A fluid world this fast would flatten into a disc or shed its equator; Spinner is taken as rigid rock.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 100,
+        "aimAltKm": 120,
+        "plan": { "heading": true },
+        "payloadMinKg": 6000
+      },
+      "body": "spinner",
+      "sites": ["spinner-equator"],
+      "build": {
+        "payloads": ["relay1", "comsat", "telescope"],
+        "deliveries": ["direct"],
+        "boosters": ["standard"],
+        "engines": ["kerolox", "keroloxVac"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.3,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": true,
+        "circularize": false
+      },
+      "breakpoints": ["liftoff", "meco", "seco"],
+      "precision": {
+        "metric": "payloadShortKg",
+        "max": 1,
+        "label": "a payload of 6 t or more to orbit"
+      }
+    },
     { "id": "11.3", "name": "Lead Moon", "brief": "A small moon as dense as osmium.", "planned": true },
     { "id": "11.4", "name": "Soup", "brief": "Low gravity under very thick air.", "planned": true },
     { "id": "11.5", "name": "Tidal Lock", "brief": "A moon close to Jupiter, with a small Hill sphere.", "planned": true }

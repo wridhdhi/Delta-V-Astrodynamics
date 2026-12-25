@@ -225,6 +225,7 @@ export class StrangeFlight {
   private phase: 'pad' | 'lift' | 'climb' | 'circ' | 'burst' | 'ascent' | 'coast' | 'wait' | 'burn1' | 'coast1' | 'burn2' | 'hold' | 'done' = 'pad'
   private ignitedAt: number | null = null
   private kicked = false
+  private ascent: 'climb' | 'coast' | 'circ' = 'climb'
   private cut = false
   private maxAlt = 0
   private maxR = 0
@@ -398,6 +399,11 @@ export class StrangeFlight {
     return this.goal.periapsisMinKm * 1000
   }
 
+  /** The height the ascent aims its apoapsis at before it turns to the horizontal, m. */
+  private get aimAlt() {
+    return this.rT - this.R
+  }
+
   private ascentStep() {
     const sim = this.sim
     const s = sim.state
@@ -421,20 +427,39 @@ export class StrangeFlight {
     const sign = this.plan.west ? -1 : 1
     const east = normalize3(cross3([0, 0, 1], up))
     const head: Vec3 = [sign * east[0], sign * east[1], sign * east[2]]
-    sim.setThrottle(this.qThrottle())
+    // Once the apoapsis reaches the aim height the liquids stop and the stack coasts up to it, then burns
+    // along the horizon there until the periapsis clears the goal. On Spinner, where the spin already gives
+    // most of orbital speed, a burn straight on at T/W 3 would throw it onto an escape path.
+    if (this.ascent === 'climb' && !s.landed && (el.e >= 1 || el.apAlt >= this.aimAlt)) this.ascent = 'coast'
+    if (this.ascent === 'coast' && this.circNow(el)) this.ascent = 'circ'
+    const solidOn = st.boosters.attached && sim.isBurning('boosters') && sim.stageSpec('boosters')!.engine.solid
+    sim.setThrottle(this.ascent === 'coast' ? 0 : this.qThrottle())
     const s2On = !st.s1.attached && st.s2.attached
-    if (s2On) {
-      // Stage 2: hold the vertical speed toward zero (heavy.ts), pitched from the horizontal along the track.
+    if ((s2On && this.ascent === 'climb') || this.ascent === 'circ' || (this.ascent === 'coast' && solidOn)) {
+      // Hold the vertical speed toward the aim height (heavy.ts), pitched from the horizontal along the track.
       const vr = dot3(s.v, up)
       const hv: Vec3 = [s.v[0] - vr * up[0], s.v[1] - vr * up[1], s.v[2] - vr * up[2]]
       const vt = len3(hv)
       const along = vt > 1 && dot3(hv, head) > 0 ? normalize3(hv) : head
       const spec = sim.stageSpec('s2')
-      const aT = spec ? spec.thrustVac / sim.mass() : 1
-      const need = mu / (r * r) - (vt * vt) / r - vr / HOLD_TAU
-      const sp = Math.max(0, Math.min(this.goal.pitchMaxSin ?? 0.4, need / aT))
+      const T = sim.thrust()
+      const aT = T > 0 ? T / sim.mass() : spec ? spec.thrustVac / sim.mass() : 1
+      // Toward the vertical speed that closes on the aim height (critically damped: 4τ on the height, τ on the speed).
+      const vrAim = (this.aimAlt - (r - this.R)) / (4 * HOLD_TAU)
+      const need = mu / (r * r) - (vt * vt) / r + (vrAim - vr) / HOLD_TAU
+      // Pitched down as well as up: with the spin's speed in hand (Spinner) the stack can climb too fast, and only a
+      // nose below the horizon takes the vertical speed out while the burn raises the periapsis.
+      const pMax = this.goal.pitchMaxSin ?? 0.4
+      const sp = Math.max(-pMax, Math.min(pMax, need / aT))
       const cp = Math.sqrt(1 - sp * sp)
       sim.setTargetDirection([sp * up[0] + cp * along[0], sp * up[1] + cp * along[1], sp * up[2] + cp * along[2]])
+      return
+    }
+    if (this.ascent === 'coast') {
+      // Coasting up, engines off: nose along the track, ready to burn.
+      const vr = dot3(s.v, up)
+      const hv: Vec3 = [s.v[0] - vr * up[0], s.v[1] - vr * up[1], s.v[2] - vr * up[2]]
+      sim.setTargetDirection(len3(hv) > 1 && dot3(hv, head) > 0 ? normalize3(hv) : head)
       return
     }
     // Boosters and Stage 1: up, the kick toward the heading, then along the air-relative velocity.
@@ -453,6 +478,26 @@ export class StrangeFlight {
       this.kicked = true
       sim.setTargetDirection(normalize3([va[0], va[1], va[2]]))
     }
+  }
+
+  /**
+   * Coasting up: light for the circularising burn once the time to apoapsis is half the burn's (the stage
+   * that will fire: Stage 1 while it has propellant, else Stage 2), or the moment the climb stops.
+   */
+  private circNow(el: ReturnType<Simulation['elements']>): boolean {
+    const sim = this.sim
+    const st = sim.state.stages
+    if (el.e >= 1) return true
+    const vr = dot3(sim.state.v, normalize3(sim.state.r))
+    if (vr <= 0) return true
+    const id = st.s1.attached && st.s1.fuel > sim.residual('s1') + 1 ? 's1' : 's2'
+    const spec = sim.stageSpec(id)
+    if (!spec) return true
+    const mu = sim.env.mu
+    const vAp = Math.sqrt(mu * (2 / el.ra - 2 / (el.ra + el.rp)))
+    const dv = Math.max(0, Math.sqrt(mu / el.ra) - vAp)
+    const burn = (sim.mass() / spec.mdot) * (1 - Math.exp(-dv / (spec.engine.ispVac * G0)))
+    return el.timeToAp <= burn / 2
   }
 
   /** Throttle under the dynamic-pressure cap (41): full below 80% of it, the floor at it. Liquids only follow it. */

@@ -123,3 +123,59 @@ describe('Act XI · 11.1 Pebble', () => {
     expect(stepOptions('delivery', l, DEFAULT_VEHICLE).map((o) => o.id)).toEqual(['direct', 'rcs'])
   })
 })
+
+describe('Act XI · 11.2 Spinner', () => {
+  const b = BODIES.spinner
+  const l = () => getLevel('11.2')
+
+  it('an iron world turning in 1.71 h: ω²R is half of g, the pad moves east at 4.59 km/s', () => {
+    const g = b.mu / b.radius ** 2
+    expect(g).toBeCloseTo(9.37, 2)
+    expect((b.rotationRate ** 2 * b.radius) / g).toBeCloseTo(0.5, 10)
+    expect((2 * Math.PI) / b.rotationRate / 3600).toBeCloseTo(1.71, 2)
+    expect(b.rotationRate * b.radius).toBeCloseTo(4592, -1)
+    // East the spin gives most of it; west it has to be cancelled first.
+    const east = levelNeed(l(), undefined, { strangeHeading: 'east' }).total
+    const west = levelNeed(l(), undefined, { strangeHeading: 'west' }).total
+    expect(east).toBeCloseTo(2286, -1)
+    expect(west - east).toBeCloseTo(2 * b.rotationRate * b.radius, 6)
+  })
+
+  it('east with the telescope: Stage 1 alone reaches orbit, ★★★', () => {
+    const c = pick('11.2', 'payload', 'telescope')
+    const s = session('11.2', c, { strangeHeading: 'east' })
+    expect(s.strange?.mode).toBe('ascent')
+    const { r } = fly(s)
+    expect(r.outcome).toBe('success')
+    expect(r.stars?.stars).toBe(3)
+    const f = r.strange!
+    expect(f.peAlt).toBeGreaterThanOrEqual(100_000)
+    expect(f.e).toBeLessThan(1)
+    expect(f.payloadKg).toBe(6200)
+    // Stage 2 never lit.
+    expect(f.s2Left).toBe(s.sim.stageSpec('s2')!.fuelMass)
+    expect(strangeHud(s.strange!).rows.find((x) => x.label === 'Heading')!.value).toMatch(/east/)
+  })
+
+  it('the default Relay-1 east reaches orbit but misses ★★★ on payload mass', () => {
+    const { r } = fly(session('11.2', DEFAULT_VEHICLE, { strangeHeading: 'east' }))
+    expect(r.outcome).toBe('success')
+    expect(r.stars?.stars).toBe(2)
+  })
+
+  it('west, against the spin: out of Δv on every build (reason fuel)', () => {
+    for (const pay of ['relay1', 'telescope']) {
+      for (const bo of ['none', 'standard-4']) {
+        const c = pick('11.2', 'boosters', bo, pick('11.2', 'payload', pay))
+        const s = session('11.2', c, { strangeHeading: 'west' })
+        expect(s.sim.remainingDeltaV().total).toBeLessThan(levelNeed(l(), undefined, { strangeHeading: 'west' }).total)
+        if (pay === 'relay1' && bo === 'standard-4') {
+          const { r } = fly(s)
+          expect(r.outcome).toBe('fail')
+          expect(r.reason).toBe('fuel')
+          expect(r.strange!.west).toBe(true)
+        }
+      }
+    }
+  })
+})

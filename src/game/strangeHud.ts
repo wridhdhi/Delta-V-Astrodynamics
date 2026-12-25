@@ -15,6 +15,7 @@ import type { StrangeFlight, StrangeFlown } from './strange'
 export function fmtSpeed(ms: number): string {
   const a = Math.abs(ms)
   if (!Number.isFinite(a)) return '—'
+  if (a === 0) return '0 m/s'
   if (a < 1) return `${(ms * 100).toFixed(1)} cm/s`
   if (a < 1000) return `${ms.toFixed(a < 100 ? 1 : 0)} m/s`
   return `${(ms / 1000).toFixed(2)} km/s`
@@ -130,6 +131,7 @@ export function strangeDebriefRows(r: FlightResult, f: StrangeFlight): ExtRow[] 
 
 export function strangeWinText(x: StrangeFlown): string {
   if (x.world === 'pebble') return `Round Pebble at ${fmtDistance(x.peAlt)} × ${fmtDistance(x.apAlt)}, moving ${fmtSpeed(x.speed)}: escape there is ${fmtSpeed(x.vEsc)}. ${x.rcsKg.toFixed(1)} kg of hydrazine for the whole flight.`
+  if (x.world === 'spinner') return `Orbit at ${fmtDistance(x.peAlt)} × ${fmtDistance(x.apAlt)} with ${kg(x.payloadKg)} aboard. The pad’s spin gave ${fmtSpeed(x.spinMs)} of the ${fmtSpeed(x.vCirc)} circular speed at its height now; ${kg(x.s2Left)} of Stage 2 propellant left.`
   if (x.world === 'tether') return `${x.heldDays.toFixed(1)} days under Jupiter’s pull, never farther than ${fmtDistance(x.maxR)} from Tether’s centre (Hill radius ${fmtDistance(x.hill)}).`
   return `Periapsis ${fmtDistance(x.peAlt)}, ${kg(x.s2Left)} of Stage 2 propellant left; ${fmtSpeed(x.losses.gravity)} lost to gravity, ${fmtSpeed(x.losses.drag)} to drag.`
 }
