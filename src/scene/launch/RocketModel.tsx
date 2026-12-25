@@ -81,6 +81,14 @@ function dockPortGeometry(): THREE.BufferGeometry {
 
 const finGeometry = () => new THREE.BoxGeometry(0.17, 0.13, 0.018).translate(0.085, 0, 0)
 
+/** Liquid band: a thin translucent disc across the tank at the liquid's surface, tilting with the column. */
+const BAND_H = 0.03
+const bandGeometry = (id: 's1' | 's2') => geo(`fl-liquid-band-${id}`, () => new THREE.CylinderGeometry(DIM[id].r * 0.96, DIM[id].r * 0.96, BAND_H, 28))
+/** The fuel's colour, lightened so the surface reads against its own column. */
+const bandMaterial = (c: THREE.Color) => new THREE.MeshBasicMaterial({ color: c.clone().lerp(new THREE.Color('#FFFFFF'), 0.5), transparent: true, opacity: 0.75, depthWrite: false })
+const bandMaterials = { s1: bandMaterial(fuelMaterials.s1.color), s2: bandMaterial(fuelMaterials.s2.color) }
+const bandTop = new THREE.Vector3()
+
 /**
  * The flying rocket, driven by sim state every frame: parts drop away as
  * they separate, fuel columns drain, flames flicker while stages burn.
@@ -117,6 +125,8 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
   const s1Fuel = useRef<THREE.Mesh>(null)
   const s2Fuel = useRef<THREE.Mesh>(null)
   const bFuel = useRef<THREE.Mesh>(null)
+  const s1Band = useRef<THREE.Mesh>(null)
+  const s2Band = useRef<THREE.Mesh>(null)
   const s1Flame = useRef<THREE.Mesh>(null)
   const s2Flame = useRef<THREE.Mesh>(null)
   const kick = useRef<THREE.Group>(null)
@@ -178,6 +188,19 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
     }
     liquid(s1Fuel.current, 's1')
     liquid(s2Fuel.current, 's2')
+    // The band marks the surface on the tank's axis, leaning as the column leans; none while the liquid floats.
+    const floating = sim.propellantFloating()
+    const band = (mesh: THREE.Mesh | null, column: THREE.Mesh | null) => {
+      if (!mesh || !column) return
+      mesh.visible = column.visible && !floating
+      if (!mesh.visible) return
+      column.updateMatrix()
+      bandTop.set(0, 0.5, 0).applyMatrix4(column.matrix)
+      mesh.position.set(0, bandTop.y, 0)
+      mesh.rotation.copy(column.rotation)
+    }
+    band(s1Band.current, s1Fuel.current)
+    band(s2Band.current, s2Fuel.current)
     if (bFuel.current) {
       const spec = sim.stageSpec('boosters')
       const f = spec && spec.fuelMass > 0 ? s.stages.boosters.fuel / spec.fuelMass : 0
@@ -203,6 +226,14 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
     const kf = sim.hasRetro ? FLAME.retro : FLAME.kick
     flame(kickFlame.current, sim.isBurning('kick'), kf[0], kf[1], 1)
     flame(satFlame.current, sim.isBurning('sat'), FLAME.sat[0], FLAME.sat[1], lq)
+    // A starved engine (full-fluid levels) sputters: the plume shrinks with the feed, and goes out at none.
+    for (const [o, id] of [[s1Flame.current, 's1'], [s2Flame.current, 's2']] as const) {
+      const f = sim.feedFactor(id)
+      if (o && o.visible && f < 1) {
+        o.visible = f > 0
+        o.scale.y *= f
+      }
+    }
     const bBurn = sim.isBurning('boosters')
     if (bFlames.current) {
       bFlames.current.visible = bBurn
@@ -239,6 +270,7 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
           <mesh geometry={geoms.s1Shell()} material={flightShell} renderOrder={1} />
           <mesh geometry={geoms.s1Shell()} material={outlineMaterial} scale={HULL} renderOrder={2} />
           <mesh ref={s1Fuel} geometry={fuelColumnCentred(DIM.s1.fuelR)} material={fuelMaterials.s1} />
+          <mesh ref={s1Band} geometry={bandGeometry('s1')} material={bandMaterials.s1} />
           <mesh geometry={geoms.s1Engines()} material={hardwareMaterial} />
           <mesh geometry={geoms.inter()} material={flightShell} renderOrder={1} />
           <mesh ref={s1Flame} geometry={geoms.flame()} material={flameMaterial} renderOrder={3} />
@@ -269,6 +301,7 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
           <mesh geometry={geoms.s2Shell()} material={flightShell} renderOrder={1} />
           <mesh geometry={geoms.s2Shell()} material={outlineMaterial} scale={HULL} renderOrder={2} />
           <mesh ref={s2Fuel} geometry={fuelColumnCentred(DIM.s2.fuelR)} material={fuelMaterials.s2} />
+          <mesh ref={s2Band} geometry={bandGeometry('s2')} material={bandMaterials.s2} />
           <mesh geometry={geoms.s2Bell()} material={hardwareMaterial} />
           <mesh ref={s2Flame} geometry={geoms.flame()} material={flameMaterial} position={[0, DIM.s2.bellY0, 0]} renderOrder={3} />
         </group>

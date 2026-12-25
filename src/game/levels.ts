@@ -419,7 +419,7 @@ export interface LevelMeta {
   nbody?: NBodySpec
   /** The guided builder: the payloads, deliveries, strap-ons and engines the player picks from (see builder.ts). */
   build?: BuildSpec
-  /** The full fluid model: feed starvation, unusable residuals and the baffles part (sim option `fluid: 'full'`). */
+  /** The full propellant feed model (sim/fluid.ts): starvation, residuals, baffles. Absent: classic. */
   fluid?: 'full'
 }
 
@@ -525,6 +525,8 @@ const RAIL_EVENTS: SimEventType[] = [
   'backshell-sep',
   'descent-engine',
   'insertion',
+  'ullage',
+  'starve',
 ]
 
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
@@ -635,6 +637,7 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     if (rs.fill !== undefined && !(num(rs.fill) && rs.fill > 0 && rs.fill <= 1)) fail('retro.fill')
   }
   if (l.hardware?.includes('retro') && (!l.hardware.includes('capsule') || l.hardware.includes('kick'))) fail('the retro pack sits on the capsule, in the kick motor\'s place')
+  if (l.fluid !== undefined && l.fluid !== 'full') fail('fluid')
   return l
 }
 

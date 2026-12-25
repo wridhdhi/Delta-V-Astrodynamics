@@ -68,6 +68,7 @@ import {
 import { RK4 } from './integrator'
 import { LOW_THRUST_ACCEL, lowThrustStep, stepPointMass } from './lowThrust'
 import { boosterAnglesFor, boosterLayoutFor, LAYOUT, liquidHeight, liquidRange, TANK_IDS, tankLength, type TankId } from './layout'
+import { criticalSubmergence, feedCoverage, MAX_SURFACE_SLOPE, pendulumLength, RESIDUAL_FRACTION, SLOSH_ZETA as FLUID_ZETA, starveFactor, surfaceRise } from './fluid'
 import { circularSpeed, elementsFromState, launchAzimuth, propagateKepler, timeOfFlight, type OrbitElements } from './orbit'
 import { CD } from './parts'
 import { RCS, RCS_AXIS_FORCE } from './rcs'
@@ -122,6 +123,13 @@ export interface SimOptions {
   body?: BodyId
   /** Patched conics (Act VI): the epoch and the bodies whose spheres of influence the flight may cross. */
   patched?: PatchedOptions
+  /**
+   * Propellant feed model (sim/fluid.ts). 'classic' (default): a liquid engine burns while its
+   * propellant sits on the tank bottom. 'full': the outlet must also be covered (slosh tilts the
+   * surface; an uncovered outlet starves the engine), an unusable residual stays in each tank, and
+   * the slosh damping is the vehicle's: bare walls or baffles.
+   */
+  fluid?: 'classic' | 'full'
 }
 
 export interface StageState {
@@ -196,6 +204,9 @@ export type SimEventType =
   | 'backshell-sep'
   | 'descent-engine'
   | 'insertion'
+  /** Full-fluid levels: gas reaches a liquid engine's pumps (its outlet uncovered) and thrust drops; then the feed is covered again. */
+  | 'starve'
+  | 'feed-restored'
 
 export interface SimEvent {
   type: SimEventType
@@ -350,6 +361,8 @@ export interface SimState {
   translate?: Vec3
   /** Act VII: a lander or entry probe on its own (sim/lander.ts). Absent on every other level. */
   lander?: LanderState
+  /** Full-fluid levels: each tank's engine is losing thrust to an uncovered outlet. Absent in the classic model. */
+  starved?: Record<TankId, boolean>
 }
 
 /** The target of a rendezvous (Act V): a passive vehicle on its own orbit, inertial m and m/s. */
@@ -445,7 +458,7 @@ const GIMBAL_MAX = 6 * DEG
 /** RCS torque per axis, N·m. */
 const RCS_TORQUE = 25_000
 /** Ullage thrusters push the stack forward at ≈ 0.1 g while propellant settles, m/s². */
-const ULLAGE_ACCEL = 1.0
+export const ULLAGE_ACCEL = 1.0
 /** Cross-flow drag coefficient of a cylinder. */
 const CD_CROSS = 1.2
 /**
@@ -467,6 +480,8 @@ const SLOSH_C0 = 0.15
 const LIQUID_C = 0.4
 /** Liquid this close to the tank bottom still feeds the engine, m. */
 const FEED_GAP = 0.25
+/** Below this axial specific force nothing holds the propellant on a tank bottom (free fall), m/s². */
+const FLOAT_ACCEL = 1e-3
 
 /** Attitude control: attitude → rate gain (1/s), rate → acceleration gain (1/s), rate limits. */
 const K_ANGLE = 0.7
@@ -575,6 +590,10 @@ export class Simulation {
   private rcsMag = 0
   private rcsMdot = 0
   private readonly opts: SimOptions
+  /** Full-fluid model (sim/fluid.ts), the slosh damping ratio flown, and each tank's thrust share held over a step. */
+  private readonly full: boolean
+  private readonly zeta: number
+  private readonly feed: Record<TankId, number> = { s1: 1, s2: 1 }
 
   // Scratch.
   private readonly t1 = vec3()
@@ -608,6 +627,8 @@ export class Simulation {
   constructor(spec: VehicleSpec, opts: SimOptions = {}) {
     this.spec = spec
     this.opts = opts
+    this.full = opts.fluid === 'full'
+    this.zeta = this.full ? (spec.config.baffles ? FLUID_ZETA.baffled : FLUID_ZETA.bare) : SLOSH_ZETA
     this.inclination = (opts.inclinationDeg ?? 51.6) * DEG
     this.padLatitude = (opts.padLatitudeDeg ?? PAD_LATITUDE_DEG) * DEG
     const b = BODIES[opts.body ?? 'earth']
@@ -648,6 +669,7 @@ export class Simulation {
       stages: { boosters: stage(this.spec.boosters), s1: stage(this.spec.s1), s2: stage(this.spec.s2), kick: stage(this.spec.kick), sat: stage(this.spec.sat) },
       liquid: { s1: liquid('s1'), s2: liquid('s2') },
       ullage: null,
+      ...(this.full && { starved: { s1: false, s2: false } }),
       fairingAttached: true,
       payloadDeployed: false,
       throttle: 1,
@@ -1139,6 +1161,7 @@ export class Simulation {
     if (this.patched) this.applyBody()
     this.mp = this.massProps()
     this.state.cg = this.mp.cg
+    if (this.full) this.computeFeed()
   }
 
   /** A fresh sim with the same vehicle and options, at this one's state. */
@@ -1166,7 +1189,7 @@ export class Simulation {
     const s = this.state
     const st = s.stages[id]
     const spec = this.stageSpec(id)
-    if (!spec || !st.attached || !st.ignited || st.fuel <= 0 || s.crashed) return false
+    if (!spec || !st.attached || !st.ignited || st.fuel <= this.unusable(id) || s.crashed) return false
     if (spec.engine.solid) return true
     if (s.aborted || s.throttle <= 0) return false
     const tank = this.tankOf(id)
@@ -1178,6 +1201,128 @@ export class Simulation {
     if (!st.attached) return 'separated'
     if (this.isBurning(id)) return 'burning'
     return st.ignited ? 'shutdown' : 'ready'
+  }
+
+  // -------------------------------------------------------------------------
+  // Propellant feed (full-fluid levels, sim/fluid.ts)
+  // -------------------------------------------------------------------------
+
+  /** The propellant feed model this sim flies. */
+  get fluidMode(): 'classic' | 'full' {
+    return this.full ? 'full' : 'classic'
+  }
+
+  /** Unusable residual of a stage's tank, kg: a share of a liquid tank's capacity on full-fluid levels, else 0. */
+  residual(id: StageId): number {
+    return this.unusable(id)
+  }
+
+  private unusable(id: StageId): number {
+    if (!this.full || (id !== 's1' && id !== 's2')) return 0
+    return RESIDUAL_FRACTION * this.spec[id].fuelCapacity
+  }
+
+  /**
+   * How much of the outlet's critical submergence the liquid covers, 0..1 (1 in the classic
+   * model, and for a tank that is not on the vehicle). Propellant floating off the bottom covers
+   * nothing; settled propellant covers it unless slosh tilts the surface down to the outlet.
+   */
+  feedCoverage(id: TankId): number {
+    if (!this.full) return 1
+    const s = this.state
+    const st = s.stages[id]
+    if (!st.attached) return 1
+    const L = s.liquid[id]
+    if (!L.settled) return 0
+    const h = liquidHeight(id, st.fuel / this.spec[id].fuelCapacity)
+    const eta = surfaceRise(Math.hypot(L.dx, L.dz), h, LAYOUT.core.r)
+    return feedCoverage(h, eta, criticalSubmergence(tankLength(id)))
+  }
+
+  /** Share of a liquid engine's thrust its feed allows, held over the current step (1 in the classic model). */
+  feedFactor(id: TankId): number {
+    return this.full ? this.feed[id] : 1
+  }
+
+  /**
+   * Does the outlet stay covered through the whole slosh swing? The swing's amplitude comes from
+   * the pendulum's displacement and rate at the axial acceleration the liquid felt last step. Flight
+   * software waits for this (an ullage burn settles the liquid) before it lights a liquid engine.
+   */
+  private swingCovered(id: TankId): boolean {
+    const s = this.state
+    const L = s.liquid[id]
+    if (!L.settled) return false
+    const h = liquidHeight(id, s.stages[id].fuel / this.spec[id].fuelCapacity)
+    const a = LAYOUT.core.r
+    const w2 = Math.max(0, this.lastSpecificAxial) / pendulumLength(h, a)
+    const d2 = L.dx * L.dx + L.dz * L.dz
+    const v2 = L.ddx * L.ddx + L.ddz * L.ddz
+    // In free fall a moving liquid has no swing to speak of: nothing will bring it back.
+    const amp = w2 > 0 ? Math.sqrt(d2 + v2 / w2) : v2 > 0 ? Infinity : Math.sqrt(d2)
+    return feedCoverage(h, surfaceRise(amp, h, a), criticalSubmergence(tankLength(id))) >= 1
+  }
+
+  /**
+   * The feed share of one liquid engine this step. A running engine gets what its coverage allows
+   * now (it sputters as the surface tilts toward the outlet). One that is lighting, or has starved
+   * out, lights only once the swing keeps the outlet covered: until then the ullage push works.
+   */
+  private feedShare(id: TankId): number {
+    if (!this.isBurning(id)) return 1
+    const running = this.state.wasBurning[id] && this.feed[id] > 0
+    if (!running && !this.swingCovered(id)) return 0
+    return starveFactor(this.feedCoverage(id))
+  }
+
+  /** Hold each liquid engine's feed share (after a restore: as if it was running). */
+  private computeFeed() {
+    this.feed.s1 = this.feed.s2 = 1
+    for (const id of TANK_IDS) this.feed[id] = this.feedShare(id)
+  }
+
+  /**
+   * Hold each liquid engine's feed share for the step, and mark a running engine starting to
+   * starve and its feed coming back. Waiting to light for a settled swing is the ullage burn's
+   * part (it marks 'ullage'), not a starve.
+   */
+  private updateFeed() {
+    const s = this.state
+    const flags = (s.starved ??= { s1: false, s2: false })
+    for (const id of TANK_IDS) {
+      const lit = this.isBurning(id)
+      const running = lit && s.wasBurning[id] && this.feed[id] > 0
+      const f = this.feedShare(id)
+      this.feed[id] = f
+      const starving = lit && f < 1 && (running || flags[id])
+      if (starving && !flags[id]) this.emit('starve', { stage: id })
+      else if (!starving && flags[id] && lit) this.emit('feed-restored', { stage: id })
+      flags[id] = starving
+    }
+  }
+
+  /**
+   * Specific force along the vehicle axis now, m/s² (+ toward the nose): the engines, an ullage
+   * push, the RCS and the air. It is what holds the propellant on the tank bottoms; at or below
+   * zero nothing does. Standing on the ground (or the water), the ground's push.
+   */
+  axialSpecificForce(): number {
+    const s = this.state
+    if (s.crashed) return 0
+    if (s.landed || s.booster.landed || s.lander?.landed || s.capsule.splashed) return this.env.mu / dot3(s.r, s.r)
+    const m = this.mass()
+    let f = this.thrust() + (s.ullage ? ULLAGE_ACCEL * m : 0) + this.rcsF[1]
+    if (this.env.atmosphere && this.altitude < this.airTop) {
+      this.packState(this.y, m)
+      this.aero(this.y, this.aeroF, this.aeroT)
+      f += dot3(this.aeroF, this.axis(this.t1))
+    }
+    return f / m
+  }
+
+  /** Nothing holds the propellant on the tank bottoms now (free fall, or the air braking a coast). */
+  propellantFloating(): boolean {
+    return this.axialSpecificForce() <= FLOAT_ACCEL
   }
 
   get altitude(): number {
@@ -1282,7 +1427,9 @@ export class Simulation {
       const spec = this.stageSpec(id)
       const st = s.stages[id]
       if (!spec || !st.attached) return null
-      return { id, fuel: st.fuel, dryMass: spec.dryMass, mdot: spec.mdot, thrustVac: spec.thrustVac }
+      // Full-fluid levels: the unusable residual rides along as dead mass, never as Δv.
+      const r = Math.min(st.fuel, this.unusable(id))
+      return { id, fuel: st.fuel - r, dryMass: spec.dryMass + r, mdot: spec.mdot, thrustVac: spec.thrustVac }
     }
     return {
       payloadMass: s.booster.active ? 0 : this.spec.payloadMass,
@@ -1307,7 +1454,8 @@ export class Simulation {
     for (const id of STAGE_IDS) {
       if (!this.isBurning(id)) continue
       const spec = this.stageSpec(id)!
-      const k = spec.engine.solid ? 1 : this.state.throttle * this.engineShare(id)
+      let k = spec.engine.solid ? 1 : this.state.throttle * this.engineShare(id)
+      if (this.full && (id === 's1' || id === 's2')) k *= this.feed[id]
       T += spec.mdot * k * G0 * ispAt(spec.engine.ispSl, spec.engine.ispVac, pr)
     }
     return T
@@ -2034,7 +2182,7 @@ export class Simulation {
   startBoosterBurn(kind: BoosterBurn): boolean {
     const s = this.state
     const b = s.booster
-    if (!b.active || b.landed || s.crashed || s.aborted || s.stages.s1.fuel <= 0) return false
+    if (!b.active || b.landed || s.crashed || s.aborted || s.stages.s1.fuel <= this.unusable('s1')) return false
     // The landing burn is lit on the way down (it ends the moment the booster stops).
     if (kind === 'landing' && dot3(this.relativeVelocity(this.t1), normalize3(s.r, this.h1)) >= 0) return false
     if (b.burn) this.endBoosterBurn()
@@ -2147,6 +2295,9 @@ export class Simulation {
     if (capsule) this.updateCapsuleControls(dt, input, capsuleInAir)
     this.updateTargets(dt, input, capsuleInAir)
 
+    // Full-fluid levels: the share of each liquid engine's thrust its feed allows this step.
+    if (this.full) this.updateFeed()
+
     // Per-stage mass flow this step, capped by the fuel left.
     this.mdotTotal = 0
     for (const id of STAGE_IDS) {
@@ -2154,7 +2305,8 @@ export class Simulation {
       if (this.isBurning(id)) {
         const spec = this.stageSpec(id)!
         mdot = spec.mdot * (spec.engine.solid ? 1 : s.throttle * this.engineShare(id))
-        mdot = Math.min(mdot, s.stages[id].fuel / dt)
+        if (this.full && (id === 's1' || id === 's2')) mdot = Math.min(mdot * this.feed[id], (s.stages[id].fuel - this.unusable(id)) / dt)
+        else mdot = Math.min(mdot, s.stages[id].fuel / dt)
       }
       this.burnMdot[id] = mdot
       this.mdotTotal += mdot
@@ -2408,8 +2560,9 @@ export class Simulation {
     if (s.aborted || s.crashed || s.payloadDeployed || s.landed || s.throttle <= 0) return
     for (const id of ['s1', 's2'] as const) {
       const st = s.stages[id]
-      if (!st.attached || !st.ignited || st.fuel <= 0) continue
-      if (s.liquid[id].settled) continue
+      if (!st.attached || !st.ignited || st.fuel <= this.unusable(id)) continue
+      // Full-fluid levels: an engine starved out by a tilted surface needs the same push to resettle it.
+      if (s.liquid[id].settled && !(this.full && this.isBurning(id) && this.feed[id] <= 0)) continue
       if (id === 's2' && s.stages.s1.attached) continue
       s.ullage = id
       this.ullageF = ULLAGE_ACCEL * this.mass()
@@ -2613,7 +2766,7 @@ export class Simulation {
         L.u = hi
         if (L.du > 0) L.du = 0
       }
-      const lim = 0.8 * LAYOUT.core.r
+      const lim = this.full ? Math.max(0.8 * LAYOUT.core.r, MAX_SURFACE_SLOPE * tp.L) : 0.8 * LAYOUT.core.r
       L.dx = Math.max(-lim, Math.min(lim, y[o + 2]!))
       L.dz = Math.max(-lim, Math.min(lim, y[o + 3]!))
       L.ddx = y[o + 4]!
@@ -2726,7 +2879,7 @@ export class Simulation {
       if (!tp.present || !s.stages[id].attached || tp.ms <= 0) return
       const o = TANK0 + 6 * k
       const w2 = Math.abs(fy) / tp.L
-      const c = 2 * SLOSH_ZETA * Math.sqrt(w2) + SLOSH_C0
+      const c = 2 * this.zeta * Math.sqrt(w2) + SLOSH_C0
       const fx = tp.ms * (w2 * y[o + 2]! + c * y[o + 4]!)
       const fz = tp.ms * (w2 * y[o + 3]! + c * y[o + 5]!)
       const d = y[o]! - this.mp.cg
@@ -2884,7 +3037,7 @@ export class Simulation {
       out[o + 1] = -fb[1] + wPerp2 * (y[o]! - mp.cg) - LIQUID_C * y[o + 1]!
       // Lateral slosh pendulum, driven by the lateral specific force and the angular acceleration.
       const w2 = Math.abs(fb[1]) / tp.L
-      const c = 2 * SLOSH_ZETA * Math.sqrt(w2) + SLOSH_C0
+      const c = 2 * this.zeta * Math.sqrt(w2) + SLOSH_C0
       const d = y[o]! - mp.cg
       // (ω̇ × d ŷ) = d (−ω̇z x̂ + ω̇x ẑ)
       out[o + 2] = y[o + 4]!

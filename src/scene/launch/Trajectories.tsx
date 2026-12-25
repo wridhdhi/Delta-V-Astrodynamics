@@ -12,7 +12,7 @@ import { DynamicLine } from './DynamicLine'
 import { placeLabel } from './labels'
 import { sky } from './skyState'
 import { targetPlaneNormal } from './frames'
-import { attitudeRingStrength, behindPlanet, displayToScreen, HUD_FRAME, ringRadius, smoothstep, view } from './view'
+import { behindPlanet, displayToScreen, HUD_FRAME, PIP, ringRadius, smoothstep, view } from './view'
 
 /** The predicted conic and apsis markers appear once apoapsis is this high (m). */
 const PREDICT_FROM_AP = 2_000
@@ -194,17 +194,21 @@ export function Trajectories() {
       lines.predicted.hide()
     }
 
-    // Rocket pill and attitude readout (first: the apsis labels give way to them). Close in
-    // the 3D attitude rings surround the rocket; at Orbit zoom a plain ring marks the dot.
+    // Rocket pill and attitude readout (first: the apsis labels give way to them). The 3D
+    // attitude rings surround the rocket at every zoom (at least RING_MIN_PX across far out).
     const rocket = displayToScreen(view.centre, buf.r)
-    const gimbal = attitudeRingStrength(view.z)
-    const ring = gimbal > 0 ? (2 * ringRadius()) / mPerPx : 26
+    const ring = (2 * ringRadius()) / mPerPx
     const visible = !s.crashed && onScreen(rocket, 40) && !behindPlanet(view.centre)
-    placeLabel('ring', visible && gimbal <= 0, rocket[0], rocket[1], ring)
+    placeLabel('ring', false)
     placeLabel('rocket', visible, rocket[0] + ring * 0.5 + 14, rocket[1] + ring * 0.2)
     // Centred under the rings (the cards are either side).
-    placeLabel('attitude', visible && gimbal > 0.5, rocket[0], rocket[1] + ring * 0.5 + 10)
+    placeLabel('attitude', visible, rocket[0], rocket[1] + ring * 0.5 + 10)
     const crowded = (q: [number, number]) => visible && Math.hypot(q[0] - rocket[0], q[1] - rocket[1]) < ring / 2 + 150
+    // The Orbit-zoom inset covers its corner: a marker under it hides, a label that would run into it drops its text.
+    const pipOn = view.z >= PIP.fromZoom && !s.crashed
+    const underPip = (q: [number, number]) => pipOn && Math.hypot(q[0] - PIP.x, q[1] - PIP.y) < PIP.size / 2 + 6
+    const nearPip = (q: [number, number]) =>
+      pipOn && q[0] + 240 > PIP.x - PIP.size / 2 && q[0] + 12 < PIP.x + PIP.size / 2 && q[1] - 24 < PIP.y + PIP.size / 2 && q[1] - 4 > PIP.y - PIP.size / 2
 
     const elliptic = el.e < 1 && Number.isFinite(el.ra)
 
@@ -236,7 +240,7 @@ export function Trajectories() {
       displayToScreen(d, buf.s)
       // A burn planned on the apsis (a node at apoapsis) keeps its label; the apsis keeps its marker.
       const onBurn = burnAt !== null && Math.hypot(buf.s[0] - burnAt[0], buf.s[1] - burnAt[1]) < BURN_CLEARANCE_PX
-      placeLabel(which, onScreen(buf.s) && !behindPlanet(d), buf.s[0], buf.s[1], undefined, crowded(buf.s) || onBurn)
+      placeLabel(which, onScreen(buf.s) && !behindPlanet(d) && !underPip(buf.s), buf.s[0], buf.s[1], undefined, crowded(buf.s) || onBurn || nearPip(buf.s))
     }
 
     // Flown path, ending at the vehicle now. Close in, it is drawn relative to

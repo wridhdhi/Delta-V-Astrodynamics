@@ -68,7 +68,10 @@ export interface VehicleConfig {
   tug?: { fuelFraction: number }
   /** Builder: a dispenser carrying `count` smallsats (the payload is count × PAYLOADS.smallsat plus its frame). */
   dispenser?: { count: 2 | 3 | 4 }
-  /** Builder: anti-slosh ring baffles in the Stage 1 and Stage 2 tanks (their mass rides on the tanks). */
+  /**
+   * Anti-slosh ring baffles in the Stage 1 and Stage 2 tanks: more slosh damping on full-fluid
+   * levels (sim/fluid.ts SLOSH_ZETA); their mass (SLOTS.baffles) rides on the tanks.
+   */
   baffles?: boolean
 }
 

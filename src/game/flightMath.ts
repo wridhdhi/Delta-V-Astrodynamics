@@ -112,7 +112,7 @@ export function availableThrust(sim: Simulation): number {
   for (const id of ids) {
     const spec = sim.stageSpec(id)
     const st = s.stages[id]
-    if (!spec || !st.attached || st.fuel <= 0) continue
+    if (!spec || !st.attached || st.fuel <= sim.residual(id)) continue
     T += spec.mdot * G0 * ispAt(spec.engine.ispSl, spec.engine.ispVac, pr)
   }
   return T

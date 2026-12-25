@@ -12,7 +12,7 @@ import { ALTITUDE_EXAGGERATION, useFlight } from '@/store/flight'
 import { DIM } from '../rocketGeometry'
 import { stackExtent } from './rocketParts'
 import { cameras, lightFromCamera, targetPlaneNormal } from './frames'
-import { exaggerationWeight, minRocketPx, PRIORITY_CAMERA, PRIORITY_SIM, S_TRUE, smoothstep, USER_EL_MAX, view, zoomToHalfHeight } from './view'
+import { exaggerationWeight, minRocketPx, PRIORITY_CAMERA, PRIORITY_SIM, resetViewBody, S_TRUE, smoothstep, USER_EL_MAX, view, zoomToHalfHeight } from './view'
 
 /** The focus sits this far above the screen centre: the dock covers the bottom. */
 const FOCUS_LIFT_PX = 64
@@ -219,6 +219,7 @@ export function CameraRig() {
       const w = 0.5 * (1 - smoothstep(1.5, 4, d / view.H)) * (1 - far)
       for (let i = 0; i < 3; i++) view.anchor[i] = view.anchor[i]! + (v.tg[i]! - view.centre[i]!) * w
     }
+    resetViewBody()
     view.ready = true
 
     const aspect = width / height
