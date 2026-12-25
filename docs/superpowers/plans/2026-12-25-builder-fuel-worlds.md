@@ -47,7 +47,7 @@
   - `SLOTS.dispenser = { frameDry: number }`.
 - Produces (`src/sim/vehicle.ts`, `VehicleConfig` additions, all optional): `boosterKind?: BoosterKind` (applies to `boosterCount`), `tug?: { fuelFraction: number }` (flies in the `kick` slot, like `departure`), `dispenser?: { count: 2 | 3 | 4 }` (payload is `count` × `PAYLOADS.smallsat` + frame), `baffles?: boolean` (mass only here; behaviour in Task 5).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('the standard booster is exactly today’s', () => {
@@ -68,10 +68,10 @@ it('a dispenser of 3 carries three smallsats plus its frame', () => {
 })
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/sim/parts2.test.ts` — expect FAIL (`BOOSTERS` not exported).
-- [ ] **Step 3: Implement** the catalog entries and the `buildVehicle` branches. Use the existing field names of `VehicleSpec` (read it; if `payloadMass` is named differently, use that name in the test).
-- [ ] **Step 4: Run** `npx vitest run` — all pass, including `vehicle.test.ts` (default stack: liftoff 246 t, TWR 1.38, ≈ 10.0 km/s unchanged).
-- [ ] **Step 5: Commit** `git commit -m "Parts: booster kinds, new payloads, tug and dispenser"`
+- [x] **Step 2: Run** `npx vitest run src/sim/parts2.test.ts` — expect FAIL (`BOOSTERS` not exported).
+- [x] **Step 3: Implement** the catalog entries and the `buildVehicle` branches. Use the existing field names of `VehicleSpec` (read it; if `payloadMass` is named differently, use that name in the test).
+- [x] **Step 4: Run** `npx vitest run` — all pass, including `vehicle.test.ts` (default stack: liftoff 246 t, TWR 1.38, ≈ 10.0 km/s unchanged).
+- [x] **Step 5: Commit** `git commit -m "Parts: booster kinds, new payloads, tug and dispenser"`
 
 ### Task 2: Builder rules (pure)
 
@@ -90,7 +90,7 @@ it('a dispenser of 3 carries three smallsats plus its frame', () => {
   - `buildChecks(level: LevelMeta, config: VehicleConfig): BuildCheck[]`, `BuildCheck = { id: 'dv' | 'liftoffTwr' | 'stageTwr' | 'fit' | 'missing'; ok: boolean; text: string; why: string; fixStep: BuilderStepId | null }`. TWR is against the level's world: `g = BODIES[level.body ?? 'earth'].mu / radius²`.
   - `surfaceGravity(bodyId: BodyId): number`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('1.4 with the default stack passes Δv and liftoff T/W', () => {
@@ -121,10 +121,10 @@ it('a failing check always names a fix step (Review Focus 3)', () => {
 })
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/game/builder.test.ts` — FAIL.
-- [ ] **Step 3: Implement** `builder.ts`; add `build` blocks to `act1.json` (1.1–1.4: standard boosters 0/2/4, Relay-1, direct) and to 10.1 in `act10.json` (standard and heavy boosters). Use `allLevels()` or whatever the levels module exports for the list (read it). Each check's `why` carries the equation in the breakpoint-card style (e.g. `T/W = T / (m g) = …`).
-- [ ] **Step 4: Run** `npx vitest run` — all pass; the 1.x and 10.1 flight tests unchanged.
-- [ ] **Step 5: Commit** `git commit -m "Builder: steps, options and checks per level"`
+- [x] **Step 2: Run** `npx vitest run src/game/builder.test.ts` — FAIL.
+- [x] **Step 3: Implement** `builder.ts`; add `build` blocks to `act1.json` (1.1–1.4: standard boosters 0/2/4, Relay-1, direct) and to 10.1 in `act10.json` (standard and heavy boosters). Use `allLevels()` or whatever the levels module exports for the list (read it). Each check's `why` carries the equation in the breakpoint-card style (e.g. `T/W = T / (m g) = …`).
+- [x] **Step 4: Run** `npx vitest run` — all pass; the 1.x and 10.1 flight tests unchanged.
+- [x] **Step 5: Commit** `git commit -m "Builder: steps, options and checks per level"`
 
 ### Task 3: Step-flow UI in the Design view
 
@@ -137,7 +137,7 @@ it('a failing check always names a fix step (Review Focus 3)', () => {
 - Consumes: Task 2 (`builderSteps`, `stepOptions`, `buildChecks`, `isBuildLevel`).
 - Produces: the layout of the spec's sketch (rail of steps with ✓ / ● / ✗, one panel, the checks list with one-line why); a "Free build" toggle that shows today's cards; Auto-size kept on the Stage 2 / Stage 1 steps.
 
-- [ ] **Step 1: Write the failing test (Review Focus 1)**
+- [x] **Step 1: Write the failing test (Review Focus 1)**
 
 ```ts
 it('loads a pre-builder saved design with defaults', () => {
@@ -147,19 +147,19 @@ it('loads a pre-builder saved design with defaults', () => {
 })
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/store/design.test.ts` — FAIL. (If the design store does not persist, assert the same against the save module that does: `src/game/save.ts`.)
-- [ ] **Step 3: Implement** the store fields and the components (existing design tokens and shadcn parts; text in the house style: short, plain, units on every number).
-- [ ] **Step 4: Browser check** on your port: 1.1, 1.4, 10.1 walk every step; 2.1 and 6.1 show today's Design view; screenshots, no console errors.
-- [ ] **Step 5: Run gates, commit** `git commit -m "Design view: guided step flow with live checks"`
+- [x] **Step 2: Run** `npx vitest run src/store/design.test.ts` — FAIL. (If the design store does not persist, assert the same against the save module that does: `src/game/save.ts`.)
+- [x] **Step 3: Implement** the store fields and the components (existing design tokens and shadcn parts; text in the house style: short, plain, units on every number).
+- [x] **Step 4: Browser check** on your port: 1.1, 1.4, 10.1 walk every step; 2.1 and 6.1 show today's Design view; screenshots, no console errors.
+- [x] **Step 5: Run gates, commit** `git commit -m "Design view: guided step flow with live checks"`
 
 ### Task 4: Models for the new parts
 
 **Files:**
 - Modify: `src/scene/rocketParts.ts` / `src/scene/RocketModel.tsx` (booster variants, tug, dispenser with its satellites, cubesats, comsat, rover, telescope), `src/scene/DesignScene.tsx`
 
-- [ ] **Step 1:** Cheap geometry only (merged/instanced where there are several); each part sized from its catalog diameter and the layout stations.
-- [ ] **Step 2: Browser check:** each new part in Design (transparent, solid, exploded) and Launch views; draw calls < 150; screenshots of each.
-- [ ] **Step 3: Gates, commit** `git commit -m "Models: booster kinds, tug, dispenser and new payloads"`
+- [x] **Step 1:** Cheap geometry only (merged/instanced where there are several); each part sized from its catalog diameter and the layout stations.
+- [x] **Step 2: Browser check:** each new part in Design (transparent, solid, exploded) and Launch views; draw calls < 150; screenshots of each.
+- [x] **Step 3: Gates, commit** `git commit -m "Models: booster kinds, tug, dispenser and new payloads"`
 
 ### Task 5: Fluid model: feed coverage, starvation, residuals, baffles
 
@@ -174,7 +174,7 @@ it('loads a pre-builder saved design with defaults', () => {
   - Full mode: engine thrust × `starveFactor(coverage)` (0 below a threshold, 1 when covered, smooth between); unusable residual `RESIDUAL_FRACTION` of each liquid tank's capacity (a few tenths of a percent) not burnable; slosh damping ratio `SLOSH_ZETA = { bare, baffled }` (bare ≈ 0.005–0.01, baffled ≈ 0.05), `VehicleConfig.baffles` selects it.
   - `LevelMeta.fluid === 'full'` passes the option through the session (Task 2 added the field).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it('classic mode is unchanged', () => { /* fly the 1.4 plan with fluid omitted and with 'classic': identical final state */ })
@@ -187,10 +187,10 @@ it('baffles damp slosh faster', () => { /* same kick, 10 s: amplitude(baffles) <
 it('no NaN and no starve while coasting at high warp (Review Focus 4)', () => { /* full mode, engines off, rails 1000×, 1 day: every coverage finite, no starve events */ })
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/sim/fluid.test.ts` — FAIL.
-- [ ] **Step 3: Implement.** Coverage from the liquid height above the outlet versus the lateral slosh displacement (first mode: the free surface tilts by ≈ the displacement over the tank radius); keep it allocation-free inside RK4 stages.
-- [ ] **Step 4: Run** `npx vitest run` — all 37 levels' tests unchanged.
-- [ ] **Step 5: Commit** `git commit -m "Fluid: feed coverage, starvation and residuals on full-fluid levels; baffles"`
+- [x] **Step 2: Run** `npx vitest run src/sim/fluid.test.ts` — FAIL.
+- [x] **Step 3: Implement.** Coverage from the liquid height above the outlet versus the lateral slosh displacement (first mode: the free surface tilts by ≈ the displacement over the tank radius); keep it allocation-free inside RK4 stages.
+- [x] **Step 4: Run** `npx vitest run` — all 37 levels' tests unchanged.
+- [x] **Step 5: Commit** `git commit -m "Fluid: feed coverage, starvation and residuals on full-fluid levels; baffles"`
 
 ### Task 6: Fuel you can see
 
@@ -202,7 +202,7 @@ it('no NaN and no starve while coasting at high warp (Review Focus 4)', () => { 
 - Consumes: Task 5 (`feedCoverage`), sim `LiquidState` (`u`, `dx`, `dz`, `settled`).
 - Produces: `FlightHud.tanks: TankHud[]`, `TankHud = { id: TankId; fill: number; tiltDeg: number; settled: boolean; coverage: number; floating: boolean }`; card type `'slosh'` explaining the slosh frequency (Abramson first mode), settling and ullage motors.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 it('tanks: settled on the pad, floating in a coast', () => {
@@ -211,7 +211,7 @@ it('tanks: settled on the pad, floating in a coast', () => {
 })
 ```
 
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement** (cutaway: one small SVG per liquid tank; free fall draws the liquid as a few blobs; an "ullage" badge when a relight would ingest gas). **Step 4:** gates + browser screenshots of 1.4 ascent, 3.1 coast and relight, 4.4 boost-back. **Step 5: Commit** `git commit -m "Vehicle card and model show the propellant"`
+- [x] **Step 2: Run** — FAIL. **Step 3: Implement** (cutaway: one small SVG per liquid tank; free fall draws the liquid as a few blobs; an "ullage" badge when a relight would ingest gas). **Step 4:** gates + browser screenshots of 1.4 ascent, 3.1 coast and relight, 4.4 boost-back. **Step 5: Commit** `git commit -m "Vehicle card and model show the propellant"`
 
 ---
 
@@ -256,7 +256,7 @@ Each act task: new bodies in `src/sim/bodies.ts` (`BodyId` union and `BODIES` en
 
 ### Task 10: Whole-game pass and hand-off
 
-- [ ] Merge Wave 2; resolve hub conflicts keeping every branch.
-- [ ] Gates: tsc, lint, vitest, build.
-- [ ] Browser pass with `scratchpad/final/drv.mjs` adapted to 50 levels: Design, Launch, mid-flight and end screenshots per level, contact sheets, fps and draw calls; fix anything not rendered.
-- [ ] Update `docs/campaign-plan.md` (acts table, milestones), memory, and report to the user.
+- [x] Merge Wave 2; resolve hub conflicts keeping every branch.
+- [x] Gates: tsc, lint, vitest, build.
+- [x] Browser pass with `scratchpad/final/drv.mjs` adapted to 50 levels: Design, Launch, mid-flight and end screenshots per level, contact sheets, fps and draw calls; fix anything not rendered.
+- [x] Update `docs/campaign-plan.md` (acts table, milestones), memory, and report to the user.

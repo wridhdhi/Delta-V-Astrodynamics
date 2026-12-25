@@ -11,9 +11,11 @@ throughout:
 - Every HUD number comes from sim state and carries units.
 - Every level has a headless test that flies it to ★★★.
 
-Ten acts, all built (Acts III–X as of 2026-12-25). The mockup's eight acts are kept in
+Thirteen acts and 50 levels, all built (Acts III–X, then the phase 2 Acts XI–XIII, as of 2026-12-25). The mockup's eight acts are kept in
 order, with two new ones inserted for landing and parachutes: IV Coming Home
-and VII Touchdown.
+and VII Touchdown. Phase 2 (docs/superpowers/specs/2026-12-25-builder-fuel-worlds-design.md)
+adds the guided builder, the full fluid model and three acts away from Earth:
+XI Strange Worlds, XII Other Suns and XIII Grand Tour, whose four levels start mid-mission.
 
 | Act | Title | Teaches | New hardware |
 |---|---|---|---|
@@ -27,6 +29,9 @@ and VII Touchdown.
 | VIII ✓ | Real Orbits | Perturbations: J₂, Molniya, drag decay | Drag sail |
 | IX ✓ | Three Bodies | CR3BP: Lagrange points, halo orbits, ballistic capture | None (ion and hydrolox) |
 | X ✓ | Other Stars | Heavy gravity, n-body, open sandbox | Heavy boosters (6), fusion drive |
+| XI ✓ | Strange Worlds | Escape speed on a 500 m rubble pile, spin and launch heading, liftoff T/W, drag in thick air, the Hill sphere | Booster kinds (small, large, liquid), the tug, RCS-only ascent |
+| XII ✓ | Other Suns | Porkchops and the synodic period round a red dwarf, waiting for a window, retrograde spin, S-type orbits in a binary | The tug for transfers, smallsat and probe payloads |
+| XIII ✓ | Grand Tour | Phasing a constellation, land and return, the aerocapture corridor, gravity-assist tours (all mid-mission) | Smallsat dispenser, rover, aeroshell choice |
 
 ## Hardware ladder
 
@@ -232,6 +237,7 @@ a browser pass at 1440 × 900 (60 fps, < 150 draw calls).
 | M13 ✓ | Act VIII perturbations: mean elements, J₂ rails to 10,000,000×, decay rails at 10 years a second, the drag sail. Levels 8.1–8.3. |
 | M14 ✓ | Act IX CR3BP: perturbation-hook coast on Dopri5, rotating-frame view with zero-velocity curves, halo station keeping, low-energy transfers. Levels 9.1–9.3. |
 | M15 ✓ | Act X: 10.1 Heavy World (Gravis, heavy boosters); n-body and the sandbox: Kepler-16 under full n-body gravity, the circumbinary stability scan, the fusion drive (fiction). Levels 10.1–10.3. |
+| M15b ✓ | Phase 2 foundations: the guided builder (mission, payload, delivery, stages, boosters, review; checks that say why and name the step that fixes it); booster kinds, the tug, the smallsat dispenser, new payloads, baffles. The full fluid model on `fluid: "full"` levels (feed coverage, starvation, residuals, baffled slosh damping) and tank cutaways on every level. Render fix: bodies and craft drawn in Acts VI–X, scale-invariant attitude rings at every zoom, the altitude stretch away from Earth; airless worlds get a black sky. |
 | M16 ✓ | Act XI Strange Worlds: five bodies built from radius and density, extended-body gravity (per-station gravity, gradient torque), one ascent law with qα and q limits, mid-mission starts in orbit, a Hill-sphere hold under Jupiter's pull. Levels 11.1–11.5. |
 | M17 ✓ | Act XII Other Suns: Cinder (red dwarf, three planets) on patched conics with ecliptic parking and the tug; Widdershins (retrograde spin, the launch heading a choice); Tandem (S-type orbits on the n-body field, stored S-type scan). Levels 12.1–12.4. |
 | M18 ✓ | Act XIII Grand Tour: mid-mission starts from the builder. Smallsat dispenser phasing; a lunar fetch (Heron descent, ascent and dock); a Titan aerocapture corridor with Sutton–Graves heating; a Callisto–Ganymede tour on patched conics with flybys measured by the sim and corrections. Levels 13.1–13.4. |
