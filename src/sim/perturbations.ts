@@ -14,6 +14,7 @@
  * functions SET `out` and return it.
  */
 import { MU, OMEGA_EARTH, R_EARTH } from './constants'
+import type { RailsPropagator } from './meanElements'
 import type { Vec3 } from './vec3'
 
 /** A perturbing acceleration: adds its m/s² into out. t in s (sim time). */
@@ -526,6 +527,11 @@ export interface Perturbation {
   accel: PerturbationFn
   /** Negligible on rails: high warp may run while it is active (and ignores it). Default false. */
   railsSafe?: boolean
+  /**
+   * Act VIII: rails that carry this perturbation (J₂ mean elements, averaged drag decay). With
+   * them, rails run while it is active and move the state by them instead of Kepler's equation.
+   */
+  rails?: RailsPropagator
 }
 
 /** A constant acceleration (tests, a crude thrust model). */
