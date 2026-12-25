@@ -23,11 +23,20 @@
       },
       "tour": {
         "kind": "delivery",
-        "choice": { "min": 2, "max": 12, "step": 1, "default": 6 }
+        "choice": {
+          "min": 2,
+          "max": 12,
+          "step": 1,
+          "default": 6
+        }
       },
       "build": {
-        "payloads": ["smallsat"],
-        "deliveries": ["dispenser"],
+        "payloads": [
+          "smallsat"
+        ],
+        "deliveries": [
+          "dispenser"
+        ],
         "boosters": []
       },
       "fluid": "full",
@@ -38,7 +47,12 @@
         "autoStage": false,
         "circularize": false
       },
-      "breakpoints": ["payload-sep", "payload-sep", "payload-sep", "payload-sep"],
+      "breakpoints": [
+        "payload-sep",
+        "payload-sep",
+        "payload-sep",
+        "payload-sep"
+      ],
       "secondStar": {
         "metric": "slotErrorDeg",
         "max": 1.5,
@@ -48,6 +62,76 @@
         "metric": "slotErrorDeg",
         "max": 0.5,
         "label": "every smallsat within 0.5° of its slot"
+      }
+    },
+    {
+      "id": "13.2",
+      "name": "Fetch",
+      "brief": "Land a rover on the Moon and bring its sample back up to the orbiter.",
+      "text": "The stack is on its descent orbit, 15 by 150 km over the Moon, the orbiter Albatross circling at 150 km. Pick the delivery in the builder: the Heron lands on its legs, the rover rolls off to fetch the sample, and the ascent stage lifts off from the descent stage at the launch window and docks with Albatross. A tug brakes just as well, but it has no legs: it can only hover and lower the rover on cables, and then nothing on the surface can fly the sample back. The Design view sets the PDI range.",
+      "goal": {
+        "type": "fetch",
+        "dockMs": 0.5,
+        "withinH": 12,
+        "siteKm": 1
+      },
+      "start": {
+        "type": "orbit",
+        "altitudeKm": 150,
+        "inclinationDeg": 0
+      },
+      "tour": {
+        "kind": "fetch",
+        "orbiter": {
+          "name": "Albatross"
+        },
+        "descent": {
+          "periKm": 15,
+          "periLeadKm": 470,
+          "startNuDeg": -60
+        },
+        "surfaceS": 1200,
+        "liftoffLeadDeg": -2,
+        "orbiterLeadDeg": 60,
+        "choice": {
+          "min": 250,
+          "max": 900,
+          "step": 10,
+          "default": 600
+        }
+      },
+      "build": {
+        "payloads": [
+          "rover"
+        ],
+        "deliveries": [
+          "lander",
+          "tug"
+        ],
+        "boosters": []
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.3,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": [
+        "touchdown",
+        "insertion",
+        "contact"
+      ],
+      "secondStar": {
+        "metric": "dockMs",
+        "max": 0.35,
+        "label": "docked under 0.35 m/s"
+      },
+      "precision": {
+        "metric": "dockMs",
+        "max": 0.2,
+        "label": "docked under 0.20 m/s"
       }
     }
   ]

@@ -14,7 +14,7 @@ import { dispenserHeight, DISPENSER_LAYOUT, LAYOUT, TUG_LAYOUT } from '@/sim/lay
 import { BOOSTERS, ENGINE_ORDER, ENGINES, FAIRING_ENVELOPE, PAYLOADS, SLOTS, STOWED, type BoosterKind, type EngineId, type PayloadId } from '@/sim/parts'
 import { buildVehicle, stackFromSpec, stackMass, type DeltaVBudget, type StageSpec, type VehicleConfig } from '@/sim/vehicle'
 import { evaluateBuild } from './autosize'
-import { deliveryOf, DISPENSER_COUNTS, type DeliveryKind } from './buildSpec'
+import { deliveryOf, DELIVERY_LANDER, DISPENSER_COUNTS, type DeliveryKind } from './buildSpec'
 import { isFieldLevel } from './fieldFlight'
 import { levelConfig, levelNeed, resolveSite, type FlightPlanChoice, type LaunchSite, type LevelMeta, type Need } from './levels'
 import { isEngineUnlocked } from './unlocks'
@@ -176,6 +176,7 @@ const withoutDelivery = (c: VehicleConfig): VehicleConfig => {
   delete o.kick
   delete o.tug
   delete o.dispenser
+  delete o.lander
   return o
 }
 
@@ -281,7 +282,16 @@ function deliveryOptions(kind: DeliveryKind, flown: VehicleConfig, option: MakeO
       )
     case 'lander':
     case 'aeroshell':
-      return [option(kind, kind === 'lander' ? 'Lander · descent and ascent stages' : 'Aeroshell · heat shield and parachute', (c) => c, now === kind, (next) => stageMass(buildVehicle(next).kick), () => 'Loaded by the mission')]
+      return [
+        option(
+          kind,
+          kind === 'lander' ? 'Lander · descent and ascent stages' : 'Aeroshell · heat shield, parachute, small engine',
+          (c) => ({ ...withoutDelivery(c), lander: { kind: DELIVERY_LANDER[kind], descentFill: 1, ascentFill: 1 } }),
+          now === kind,
+          (next) => stageMass(buildVehicle(next).kick) + stageMass(buildVehicle(next).sat),
+          (_n, dv) => (kind === 'lander' ? `Heron: lands on its legs, the ascent stage flies home · ${stageDv(dv)}` : `Kite: brakes in air, no ascent stage · ${stageDv(dv)}`),
+        ),
+      ]
   }
 }
 

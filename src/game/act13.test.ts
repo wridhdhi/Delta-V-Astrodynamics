@@ -5,6 +5,8 @@ import { parseProgress, totalStars } from './progress'
 import { parseBuild } from './save'
 import { FlightSession } from './session'
 import type { DeliveryFlight } from './tourDelivery'
+import type { FetchFlight } from './tourFetch'
+import { PAYLOADS } from '@/sim/parts'
 
 const FRAME = 1 / 60
 const DAY = 86_400
@@ -127,5 +129,53 @@ describe('Act XIII · 13.1 Delivery Run', () => {
     const { r } = fly(s, 6, releaseInSlot)
     expect(r?.outcome).toBe('fail')
     expect(r?.reason).toBe('fuel')
+  })
+})
+
+describe('Act XIII · 13.2 Fetch', () => {
+  const l = getLevel('13.2')
+  const flight = (s: FlightSession) => s.field as unknown as FetchFlight
+  const heron = () => levelConfig(build({ lander: { kind: 'heron', descentFill: 1, ascentFill: 1 } }), l)
+  const tug = () => levelConfig(build({ tug: { fuelFraction: 1 } }), l)
+
+  it('loads mid-mission in lunar orbit: the rover on the Heron, the cabin counted; a saved lander build round-trips', () => {
+    const cfg = heron()
+    expect(cfg.payloadId).toBe('rover')
+    expect(cfg.lander?.kind).toBe('heron')
+    expect(cfg.tug).toBeUndefined()
+    const s = session(l, cfg)
+    expect(s.sim.state.body).toBe('moon')
+    expect(s.sim.fluidMode).toBe('full')
+    expect(s.sim.spec.payloadMass).toBe(PAYLOADS.rover.mass + PAYLOADS.heron.mass)
+    expect(flight(s).heron).toBe(true)
+    expect(parseBuild(JSON.parse(JSON.stringify(cfg)))?.lander).toEqual({ kind: 'heron', descentFill: 1, ascentFill: 1 })
+    const t = tug()
+    expect(t.lander).toBeUndefined()
+    expect(flight(session(l, t)).heron).toBe(false)
+  })
+
+  it('the Heron lands the rover, its ascent stage lifts off in the window and docks soft (★★★)', () => {
+    const s = session(l, heron())
+    const { r, cards } = fly(s, 1)
+    const f = flight(s)
+    expect(r?.outcome).toBe('success')
+    expect(r?.stars.stars).toBe(3)
+    expect(f.precision().dockMs!).toBeLessThan(0.2)
+    expect(f.missM!).toBeLessThan(1_000)
+    expect(cards).toEqual(expect.arrayContaining(['touchdown', 'insertion', 'contact']))
+    expect(s.sim.state.events.filter((e) => e.type === 'starve' && e.stage === 'sat' && s.sim.state.stages.sat.fuel > 50)).toEqual([])
+    console.log(`13.2 Heron: miss ${f.missM!.toFixed(0)} m, touchdown ${f.touchdownT!.toFixed(0)} s, liftoff ${f.liftoffT!.toFixed(0)} s, docked ${f.dockT!.toFixed(0)} s at ${f.precision().dockMs!.toFixed(3)} m/s, ascent left ${s.sim.state.stages.sat.fuel.toFixed(0)} kg`)
+  })
+
+  it('a tug lowers the rover as a sky crane but nothing can lift the sample: no-ascent', () => {
+    const s = session(l, tug())
+    const { r } = fly(s, 1)
+    const f = flight(s)
+    expect(r?.outcome).toBe('fail')
+    expect(r?.reason).toBe('no-ascent')
+    expect(f.roverDownT).not.toBeNull()
+    expect(s.sim.state.crashed).toBe(false)
+    expect(Math.abs(s.sim.altitude - 20)).toBeLessThan(2)
+    console.log(`13.2 tug: rover down at ${f.roverDownT!.toFixed(0)} s, ${s.sim.state.stages.kick.fuel.toFixed(0)} kg left in the tug`)
   })
 })

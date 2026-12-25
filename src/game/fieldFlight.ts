@@ -116,6 +116,7 @@ export type FieldFail =
   | 'missed-flyby'
   | 'no-capture'
   | 'collision'
+  | 'off-site'
 
 // ---------------------------------------------------------------------------
 // HUD and scene
