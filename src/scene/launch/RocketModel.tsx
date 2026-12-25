@@ -28,6 +28,8 @@ import { accent, text } from '@/styles/tokens'
 import { geo } from '../rocketGeometry'
 import { liquidHeight } from '@/sim/layout'
 import { S_TRUE } from './view'
+import { boosterRingGeoms, boosterShape, boosterVariantOf, payloadModelOf, tugGeometry } from '../partModels'
+import { PayloadModel } from '../PayloadModel'
 
 /** Outline hull scale: widened about the axis only, so it stays centred on its part. */
 const HULL_GROW = 1.14
@@ -90,6 +92,12 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
   const heavyN = session?.config.heavyBoosters ?? 0
   const heavy = heavyN > 0
   const n = heavy ? heavyN : (session?.config.boosterCount ?? 0)
+  // Builder strap-on kinds (small, large, liquid), the tug and the builder payloads draw from their own models.
+  const bVariant = session ? boosterVariantOf(session.config) : 'standard'
+  const kindB = !heavy && bVariant !== 'standard' ? bVariant : null
+  const kindShape = kindB ? boosterShape(kindB) : null
+  const tugFitted = Boolean(session?.config.tug)
+  const plModel = session ? payloadModelOf(session.config) : null
   // 8.3: Kite-7's drag sail.
   const sailFitted = session?.config.sail === true
   const kickFitted = Boolean(session?.spec.kick)
@@ -175,7 +183,7 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
       const f = spec && spec.fuelMass > 0 ? s.stages.boosters.fuel / spec.fuelMass : 0
       const loaded = spec ? spec.fuelMass / spec.fuelCapacity : 0
       bFuel.current.visible = f * loaded > 0.002
-      bFuel.current.scale.y = Math.max(1e-3, DIM.booster.fuelH * f * loaded)
+      bFuel.current.scale.y = Math.max(1e-3, (kindShape?.fuelH ?? DIM.booster.fuelH) * f * loaded)
     }
 
     // Flames: flicker every frame; liquids follow the throttle; plumes widen in thin air.
@@ -268,7 +276,7 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
         {/* Kick motor (Act III on): the satellite rides on top of it */}
         {kickFitted && (
           <group ref={kick}>
-            <mesh geometry={capsule ? geo('fl-retro', () => retroPackGeometry(0)) : geoms.kick()} material={hardwareMaterial} />
+            <mesh geometry={capsule ? geo('fl-retro', () => retroPackGeometry(0)) : tugFitted ? geo('fl-tug', () => tugGeometry(0)) : geoms.kick()} material={hardwareMaterial} />
             <mesh ref={kickFlame} geometry={geoms.flame()} material={flameMaterial} position={[0, DIM.kick.y0, 0]} renderOrder={3} />
           </group>
         )}
@@ -290,6 +298,8 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
                 <lineSegments geometry={geo('fl-main-lines', () => canopyLines('mains'))} material={lineMaterial} />
               </group>
             </group>
+          ) : plModel ? (
+            <PayloadModel model={plModel} count={session?.config.dispenser?.count} />
           ) : (
             <>
               <mesh geometry={geoms.satBody()} material={clayMaterial} />
@@ -309,7 +319,20 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
         </group>
 
         {/* Boosters */}
-        {n > 0 && (
+        {n > 0 && kindB && kindShape && (
+          <group ref={boosters} key={`${kindB}-${n}`}>
+            <mesh geometry={boosterRingGeoms.shells(kindB, boosterAngles(n))} material={flightShell} renderOrder={1} />
+            <mesh geometry={boosterRingGeoms.shells(kindB, boosterAngles(n), HULL_GROW)} material={outlineMaterial} renderOrder={2} />
+            <mesh ref={bFuel} geometry={boosterRingGeoms.fuel(kindB, boosterAngles(n))} material={kindShape.liquid ? fuelMaterials.s1 : fuelMaterials.boosters} position={fuelY(kindShape.fuelY0)} />
+            <mesh geometry={boosterRingGeoms.bells(kindB, boosterAngles(n))} material={hardwareMaterial} />
+            <group ref={bFlames}>
+              {boosterAngles(n).map((a) => (
+                <mesh key={a} geometry={geoms.flame()} material={flameMaterial} position={[Math.cos(a) * kindShape.x, 0, Math.sin(a) * kindShape.x]} renderOrder={3} />
+              ))}
+            </group>
+          </group>
+        )}
+        {n > 0 && !kindB && (
           <group ref={boosters} key={n}>
             <mesh geometry={geoms.boosterShells(n, 1, heavy)} material={flightShell} renderOrder={1} />
             <mesh geometry={geoms.boosterShells(n, HULL_GROW, heavy)} material={outlineMaterial} renderOrder={2} />

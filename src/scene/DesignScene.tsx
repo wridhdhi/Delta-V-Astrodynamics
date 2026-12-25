@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type ElementRef } from 'react'
 import { OrbitControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { ENGINES, SLOTS } from '@/sim/parts'
+import { BOOSTERS, ENGINES, PAYLOADS, SLOTS } from '@/sim/parts'
 import { useDesign, useFlownConfig, type DesignPart } from '@/store/design'
 import { clayMaterial, ringMaterial } from './materials'
 import { LanderModel } from './LanderModel'
+import type { VehicleConfig } from '@/sim/vehicle'
 import { Rocket, type CalloutText } from './Rocket'
 import { geo } from './rocketGeometry'
 
@@ -52,7 +53,13 @@ export function DesignScene() {
         },
       }
     : {
-        payload: { title: 'Relay-1 satellite', sub: '1.8 t · in fairing' },
+        payload: payloadCallout(config),
+        ...(config.tug && {
+          kick: {
+            title: `Tug${selected === 'kick' ? ' · selected' : ''}`,
+            sub: `Biprop · ${Math.round(config.tug.fuelFraction * SLOTS.tug.capacity).toLocaleString('en-US')} kg`,
+          },
+        }),
         ...(config.kick && {
           kick: {
             title: `Kick motor${selected === 'kick' ? ' · selected' : ''}`,
@@ -61,7 +68,7 @@ export function DesignScene() {
         }),
         s2: { title: `Stage 2${selected === 's2' ? ' · selected' : ''}`, sub: `${ENGINES[config.s2.engineId].name} · ${pct(config.s2.fuelFraction)}` },
         s1: { title: `Stage 1${selected === 's1' ? ' · selected' : ''}`, sub: `${ENGINES[config.s1.engineId].name} ×9 · ${pct(config.s1.fuelFraction)}` },
-        boosters: { title: `Solid boosters ×${config.boosterCount}`, sub: 'fixed fuel' },
+        boosters: boosterCallout(config),
         planes: { title: 'Separation planes', sub: 'B · Space · J' },
       }
 
@@ -83,6 +90,28 @@ export function DesignScene() {
       {config.lander ? <LanderModel config={config} mode={mode} /> : <Rocket config={config} mode={mode} selected={selected} onSelect={select} callouts={callouts} />}
     </group>
   )
+}
+
+/** The payload's callout: Relay-1 as before; builder payloads by name, mass and stowed size. */
+function payloadCallout(config: VehicleConfig): CalloutText {
+  if (config.dispenser) {
+    const n = config.dispenser.count
+    const t = (n * PAYLOADS.smallsat.mass + SLOTS.dispenser.frameDry) / 1000
+    return { title: `Dispenser · ${n} × Smallsat`, sub: `${t.toFixed(2)} t · in fairing` }
+  }
+  const p = PAYLOADS[config.payloadId ?? 'relay1']
+  if (!p.diameter || !p.length) return { title: 'Relay-1 satellite', sub: '1.8 t · in fairing' }
+  const mass = p.mass >= 1000 ? `${(p.mass / 1000).toFixed(1)} t` : `${p.mass} kg`
+  return { title: p.name, sub: `${mass} · ${p.diameter.toFixed(1)} × ${p.length.toFixed(1)} m · in fairing` }
+}
+
+/** The boosters' callout: the kind and count, and whether they throttle. */
+function boosterCallout(config: VehicleConfig): CalloutText {
+  if ((config.heavyBoosters ?? 0) > 0) return { title: `Heavy boosters ×${config.heavyBoosters}`, sub: 'fixed fuel' }
+  const kind = config.boosterKind ?? 'standard'
+  if (kind === 'standard') return { title: `Solid boosters ×${config.boosterCount}`, sub: 'fixed fuel' }
+  const b = BOOSTERS[kind]
+  return { title: `${b.name} ×${config.boosterCount}`, sub: b.throttle ? 'throttle with the core' : 'fixed fuel' }
 }
 
 function CameraRig() {
