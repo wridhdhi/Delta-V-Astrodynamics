@@ -6,7 +6,7 @@
  * are shown only as the plan.
  */
 import { BODIES } from '@/sim/bodies'
-import { DEG } from '@/sim/constants'
+import { DEG, G0 } from '@/sim/constants'
 import { CRITICAL_INCLINATION, SUN_SYNC_RATE, YEAR } from '@/sim/perturbations'
 import { len3 } from '@/sim/vec3'
 import type { PrecisionResult } from './mission'
@@ -32,6 +32,8 @@ export interface ExtHud {
   rows: ExtRow[]
   /** The level's warp ladder tops out here (J₂ rails, decades warp). */
   decades: boolean
+  /** The body a heavy-goal flight climbs out of (10.1 Gravis, 45 Widdershins). */
+  bodyName?: string
   /** The Debrief's title on a win (Act XI; absent: by kind). */
   winTitle?: string
 }
@@ -121,13 +123,15 @@ export function extHud(session: FlightSession): ExtHud | null {
     const r = len3(s.r)
     const vc = Math.sqrt(sim.env.mu / r)
     const g = h.goal
+    const pad = h.numbers.padAlong
     const rows: ExtRow[] = [
-      { label: 'Liftoff TWR at 1.4 g', value: h.numbers.twr.toFixed(2), goal: `Earth ${h.numbers.twrEarth.toFixed(2)}`, ok: h.numbers.twr > 1, warn: h.numbers.twr <= 1 },
+      { label: `Liftoff TWR at ${(h.numbers.g / G0).toFixed(1)} g`, value: h.numbers.twr.toFixed(2), goal: `Earth ${h.numbers.twrEarth.toFixed(2)}`, ok: h.numbers.twr > 1, warn: h.numbers.twr <= 1 },
+      ...(g.chooseDirection ? [{ label: `Launched ${h.numbers.dir} · pad ωR`, value: `${pad >= 0 ? '+' : '−'}${(Math.abs(pad) / 1000).toFixed(2)} km/s`, goal: pad >= 0 ? 'with the spin' : 'against the spin', ok: pad >= 0, warn: pad < 0 }] : []),
       { label: 'Speed / circular here', value: `${(len3(s.v) / 1000).toFixed(2)} / ${(vc / 1000).toFixed(2)} km/s` },
       { label: 'Periapsis', value: el.e < 1 ? km0(el.peAlt) : 'escaping', goal: `≥ ${g.periapsisMinKm} km`, ok: el.e < 1 && el.peAlt >= g.periapsisMinKm * 1000 },
       { label: 'Stage 2 propellant', value: `${Math.round(s.stages.s2.fuel).toLocaleString('en-US')} kg`, goal: h.numbers.model.outcome === 'orbit' ? `model ${Math.round(h.numbers.model.s2Fuel).toLocaleString('en-US')} kg` : 'model: no orbit' },
     ]
-    return { kind: 'heavy', title: 'Heavy world', rows, decades: false }
+    return { kind: 'heavy', title: h.opts.world.id === 'gravis' ? 'Heavy world' : `${h.numbers.world} ascent`, rows, decades: false, bodyName: h.numbers.world }
   }
   if (session.strange) return strangeHud(session.strange)
   return null
@@ -170,7 +174,8 @@ export function extDebriefRows(r: FlightResult, session: FlightSession): ExtRow[
   const h = r.heavy
   if (h && session.heavy) {
     return [
-      { label: 'Liftoff TWR at 1.4 g', value: h.twr.toFixed(2), goal: '> 1', ok: h.twr > 1 },
+      { label: `Liftoff TWR at ${(session.heavy.numbers.g / G0).toFixed(1)} g`, value: h.twr.toFixed(2), goal: '> 1', ok: h.twr > 1 },
+      ...(session.heavy.goal.chooseDirection ? [{ label: 'Launch heading', value: `${session.heavy.numbers.dir} · pad ${session.heavy.numbers.padAlong >= 0 ? '+' : '−'}${(Math.abs(session.heavy.numbers.padAlong) / 1000).toFixed(2)} km/s`, goal: 'with the spin', ok: session.heavy.numbers.padAlong >= 0 }] : []),
       { label: 'Periapsis', value: km0(h.peAlt), goal: `≥ ${session.heavy.goal.periapsisMinKm} km`, ok: r.goal?.pe },
       { label: 'Apoapsis', value: Number.isFinite(h.apAlt) ? km0(h.apAlt) : '—', goal: '' },
       { label: 'Speed / circular', value: `${(h.speed / 1000).toFixed(2)} / ${(h.circular / 1000).toFixed(2)} km/s`, goal: '' },

@@ -13,6 +13,7 @@ import type { Vec3 } from '@/sim/vec3'
 import type { KeplerCard } from './kepler'
 import type { FlightPlanChoice, LevelMeta, Need } from './levels'
 import type { GoalCheck } from './mission'
+import { binaryHopNeed, binaryHopPreview, binaryHopSetup, validateBinaryHop, type STypeGoal } from './binaryHop'
 import { nbodyNeed, nbodyPreview, nbodySetup, validateNBody } from './nbodyLevel'
 import { threeBodyNeed, threeBodyPreview, threeBodySetup, validateThreeBody } from './threeBody'
 
@@ -66,10 +67,10 @@ export interface GalaxyGoal {
   holdPeriods: number
 }
 
-export type FieldGoal = LibrationGoal | StationGoal | LunarOrbitGoal | CircumbinaryGoal | GalaxyGoal
+export type FieldGoal = LibrationGoal | StationGoal | LunarOrbitGoal | CircumbinaryGoal | GalaxyGoal | STypeGoal
 
 export function isFieldGoal(g: { type: string }): g is FieldGoal {
-  return g.type === 'libration' || g.type === 'station' || g.type === 'lunar-orbit' || g.type === 'circumbinary' || g.type === 'galaxy-orbit'
+  return g.type === 'libration' || g.type === 'station' || g.type === 'lunar-orbit' || g.type === 'circumbinary' || g.type === 'galaxy-orbit' || g.type === 'stype-orbit'
 }
 
 /** Player choices of the Act IX–X levels (Design view). */
@@ -86,6 +87,8 @@ export interface FieldChoice {
   /** 10.3: target radius, binary semi-major axes, and time of flight, days. */
   targetAb?: number
   tofDays?: number
+  /** 12.4: the planet to hop to (an id of level.binaryHop.planets). */
+  hopTarget?: string
 }
 
 /** Numbers the ★★ / ★★★ tests of these levels read. */
@@ -105,6 +108,7 @@ export type FieldFail =
   | 'ejected'
   | 'off-orbit'
   | 'fuel'
+  | 'stype-unstable'
 
 // ---------------------------------------------------------------------------
 // HUD and scene
@@ -119,7 +123,7 @@ export interface FieldRow {
 }
 
 export interface FieldHud {
-  level: 'IX' | 'X'
+  level: 'IX' | 'X' | 'XII'
   kind: string
   /** Short status line (what happens next). */
   status: string
@@ -197,7 +201,7 @@ export interface FieldFlown {
 // ---------------------------------------------------------------------------
 
 export interface FieldFlight {
-  readonly level: 'IX' | 'X'
+  readonly level: 'IX' | 'X' | 'XII'
   /** Before each stepped sim step: the guidance (burns, trims). */
   beforeStep(dt: number, input: PilotInput): void
   /** After each stepped sim step and after each coast. */
@@ -238,18 +242,21 @@ export function isFieldLevel(level: Pick<LevelMeta, 'goal'>): boolean {
 export function fieldSetup(level: LevelMeta, plan: FlightPlanChoice = {}): FieldSetup | null {
   if (level.threeBody) return threeBodySetup(level, plan)
   if (level.nbody) return nbodySetup(level, plan)
+  if (level.binaryHop) return binaryHopSetup(level, plan)
   return null
 }
 
 export function fieldPreview(level: LevelMeta, plan: FlightPlanChoice = {}): FieldPreview | null {
   if (level.threeBody) return threeBodyPreview(level, plan)
   if (level.nbody) return nbodyPreview(level, plan)
+  if (level.binaryHop) return binaryHopPreview(level, plan)
   return null
 }
 
 export function fieldNeed(level: LevelMeta, plan: FlightPlanChoice = {}): Need | null {
   if (level.threeBody) return threeBodyNeed(level, plan)
   if (level.nbody) return nbodyNeed(level, plan)
+  if (level.binaryHop) return binaryHopNeed(level, plan)
   return null
 }
 
@@ -258,5 +265,6 @@ export function validateField(level: LevelMeta, fail: (why: string) => never): v
   if (level.start) fail('a three-body or n-body level sets its own start')
   if (level.threeBody) validateThreeBody(level, fail)
   else if (level.nbody) validateNBody(level, fail)
-  else fail('a three-body or n-body goal needs threeBody or nbody data')
+  else if (level.binaryHop) validateBinaryHop(level, fail)
+  else fail('a three-body or n-body goal needs threeBody, nbody or binaryHop data')
 }

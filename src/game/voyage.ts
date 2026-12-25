@@ -21,6 +21,9 @@
  *   B-plane offset for the chosen periapsis; the turn δ lowers perihelion.
  * - 'capture' (6.4): a probe falling into Jupiter's SOI on a hyperbola
  *   aimed at the chosen periapsis; one capture burn there (Oberth).
+ * - 'hop' (Act XII, 43–44): 'mars' between two planets of another star,
+ *   from `from` (not the Earth), on the builder's tug: it burns the
+ *   departure and flies the corrections too (otherSuns.ts).
  */
 import type { PlannedBurn } from '@/sim/autopilot'
 import { G0 } from '@/sim/constants'
@@ -42,7 +45,7 @@ export const DAY_S = 86_400
 // Level data
 // ---------------------------------------------------------------------------
 
-export type VoyageKind = 'lunar' | 'mars' | 'flyby' | 'capture'
+export type VoyageKind = 'lunar' | 'mars' | 'flyby' | 'capture' | 'hop'
 
 /** A porkchop grid: departure days from the voyage epoch × times of flight. */
 export interface PorkchopSpec {
@@ -61,6 +64,8 @@ export interface VoyageSpec {
   epoch: string
   /** The body the flight goes to. */
   target: BodyId
+  /** Hop: the planet the flight leaves (absent: the Earth). */
+  from?: BodyId
   /** Spheres of influence the flight may cross. */
   bodies: BodyId[]
   /** Parking orbit altitude, km (lunar, mars). */
@@ -119,7 +124,7 @@ export interface VoyageChoice {
   captureRadii?: number
 }
 
-const KINDS: VoyageKind[] = ['lunar', 'mars', 'flyby', 'capture']
+const KINDS: VoyageKind[] = ['lunar', 'mars', 'flyby', 'capture', 'hop']
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 
 /** Check a level's voyage data; calls fail (which throws) on the first problem. */
@@ -136,9 +141,15 @@ export function validateVoyage(v: VoyageSpec | undefined, goal: { type: string }
   if (v.departure && !(['hydrolox', 'nuclear'].includes(v.departure.engineId) && num(v.departure.fill) && v.departure.fill > 0 && v.departure.fill <= 1)) fail('voyage.departure')
   const range = (lo: number, d: number, hi: number) => num(lo) && num(d) && num(hi) && lo <= d && d <= hi
   if (v.kind === 'lunar' && !(v.tli && range(v.tli.minMs, v.tli.defaultMs, v.tli.maxMs) && num(v.parkingKm) && num(v.periapsisKm))) fail('lunar voyage: tli, parkingKm, periapsisKm')
-  if (v.kind === 'mars') {
+  if (v.kind === 'mars' || v.kind === 'hop') {
     const p = v.porkchop
-    if (!(p && num(v.parkingKm) && num(v.periapsisKm) && range(0, p.defaultDepartDay, p.departDays) && range(p.tofMinDays, p.defaultTofDays, p.tofMaxDays) && p.departStepDays > 0 && p.tofStepDays > 0)) fail('mars voyage: porkchop, parkingKm, periapsisKm')
+    if (!(p && num(v.parkingKm) && num(v.periapsisKm) && range(0, p.defaultDepartDay, p.departDays) && range(p.tofMinDays, p.defaultTofDays, p.tofMaxDays) && p.departStepDays > 0 && p.tofStepDays > 0)) fail(`${v.kind} voyage: porkchop, parkingKm, periapsisKm`)
+  }
+  // A hop leaves a planet of another star on the tug the player builds.
+  if (v.kind === 'hop') {
+    const star = v.from ? BODIES[v.from]?.parent : null
+    if (!(v.from && star && BODIES[v.target].parent === star && v.bodies.includes(v.from) && v.bodies.includes(star))) fail('hop voyage: from and target orbit one star, all listed')
+    if (v.departure) fail('a hop flies the tug the player builds, not a level departure stage')
   }
   if (v.kind === 'flyby') {
     const f = v.flyby
@@ -148,7 +159,7 @@ export function validateVoyage(v: VoyageSpec | undefined, goal: { type: string }
     const c = v.capture
     if (!(c && num(c.startGm) && range(c.minRadii, c.defaultRadii, c.maxRadii) && c.apoapsisRadii > c.maxRadii)) fail('capture voyage data')
   }
-  if (v.kind !== 'flyby' && v.kind !== 'capture' && !v.departure) fail('a departure from a parking orbit needs a departure stage')
+  if (v.kind !== 'flyby' && v.kind !== 'capture' && v.kind !== 'hop' && !v.departure) fail('a departure from a parking orbit needs a departure stage')
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +250,7 @@ export function voyageSetup(levelId: string, v: VoyageSpec, choice: VoyageChoice
   const key = `${levelId}|${JSON.stringify(choiceOf(v, choice))}`
   const hit = setups.get(key)
   if (hit) return hit
-  const out = v.kind === 'lunar' ? lunarSetup(v, choice) : v.kind === 'mars' ? marsSetup(v, choice) : v.kind === 'flyby' ? flybySetup(v, choice) : captureSetup(v, choice)
+  const out = v.kind === 'lunar' ? lunarSetup(v, choice) : v.kind === 'mars' || v.kind === 'hop' ? marsSetup(v, choice) : v.kind === 'flyby' ? flybySetup(v, choice) : captureSetup(v, choice)
   setups.set(key, out)
   return out
 }
@@ -249,7 +260,7 @@ const clamp = (x: number | undefined, lo: number, hi: number, d: number) => Math
 /** The player's choices kept inside the level's ranges (defaults filled in). */
 export function choiceOf(v: VoyageSpec, c: VoyageChoice = {}): VoyageChoice {
   if (v.kind === 'lunar' && v.tli) return { tliDv: clamp(c.tliDv, v.tli.minMs, v.tli.maxMs, v.tli.defaultMs) }
-  if (v.kind === 'mars' && v.porkchop) {
+  if ((v.kind === 'mars' || v.kind === 'hop') && v.porkchop) {
     const p = v.porkchop
     return { departDay: clamp(c.departDay, 0, p.departDays, p.defaultDepartDay), tofDays: clamp(c.tofDays, p.tofMinDays, p.tofMaxDays, p.defaultTofDays) }
   }
@@ -372,14 +383,19 @@ export interface Porkchop {
 
 const porkchops = new Map<string, Porkchop>()
 
-/** The Earth → target transfer of one departure day and time of flight: Lambert on the Sun, ecliptic prograde. */
+/** The star a voyage's start planet orbits: the Sun, or another star for a hop. */
+export function starOf(v: VoyageSpec): BodyId {
+  return BODIES[v.from ?? 'earth'].parent ?? 'sun'
+}
+
+/** The Earth (a hop: its start) → target transfer of one departure day and time of flight: Lambert on the star, ecliptic prograde. */
 export function transferArc(v: VoyageSpec, departDay: number, tofDays: number) {
   const t1 = epochSeconds(v.epoch) + departDay * DAY_S
   const tof = tofDays * DAY_S
   const rE: Vec3 = [0, 0, 0], vE: Vec3 = [0, 0, 0], rT: Vec3 = [0, 0, 0], vT: Vec3 = [0, 0, 0]
-  heliocentricState('earth', t1, rE, vE)
+  heliocentricState(v.from ?? 'earth', t1, rE, vE)
   heliocentricState(v.target, t1 + tof, rT, vT)
-  const sol = lambertUV(rE, rT, tof, BODIES.sun.mu, ECLIPTIC_NORMAL)
+  const sol = lambertUV(rE, rT, tof, BODIES[starOf(v)].mu, ECLIPTIC_NORMAL)
   if (!sol) return null
   const vInfOut = sub(sol.v1, vE)
   const vInfIn = sub(sol.v2, vT)
@@ -389,7 +405,7 @@ export function transferArc(v: VoyageSpec, departDay: number, tofDays: number) {
 /** The porkchop grid of a Mars voyage (cached): C3 at departure and v∞ at arrival for each cell. */
 export function porkchop(v: VoyageSpec): Porkchop {
   const p = v.porkchop!
-  const key = `${v.epoch}|${v.target}|${JSON.stringify(p)}`
+  const key = `${v.epoch}|${v.from ?? 'earth'}|${v.target}|${JSON.stringify(p)}`
   const hit = porkchops.get(key)
   if (hit) return hit
   const departDays: number[] = [], tofDays: number[] = []
@@ -432,7 +448,11 @@ function aimOffset(vInfIn: Readonly<Vec3>, rp: number, mu: number, side: 1 | -1 
  */
 function marsSetup(v: VoyageSpec, choice: VoyageChoice): VoyageSetup {
   const c = choiceOf(v, choice)
-  const earth = BODIES.earth, target = BODIES[v.target]
+  const home = v.from ?? 'earth'
+  const earth = BODIES[home], target = BODIES[v.target]
+  // 6.2 corrects on the probe's ion engine; a hop on the tug that burned the departure.
+  const hop = v.kind === 'hop'
+  const fix = hop ? {} : { stage: 'sat' as const }
   const arc = transferArc(v, c.departDay!, c.tofDays!)
   const numbers = blank()
   numbers.c3Min = porkchop(v).min.c3
@@ -441,12 +461,16 @@ function marsSetup(v: VoyageSpec, choice: VoyageChoice): VoyageSetup {
   const bodies = v.bodies
   if (!arc) {
     const s = circular(r0, [0, 0, 1], [1, 0, 0], earth.mu)
-    return { epoch, patched: { epoch, bodies }, body: 'earth', r: s.r, v: s.v, keep: 'kick', plan: [], numbers }
+    return { epoch, patched: { epoch, bodies }, body: home, r: s.r, v: s.v, keep: 'kick', plan: [], numbers }
   }
   const vInf = len3(arc.vInfOut)
   const sHat = unit(arc.vInfOut)
   // The parking plane holds the asymptote; of those planes, the one nearest the equator.
-  const z: Vec3 = [0, 0, 1]
+  // A hop's start planet is tidally locked, its equator in its orbit plane (the frame keeps
+  // every spin axis on z): park in the ecliptic, so the hyperbola leaves the sphere of
+  // influence in the transfer plane. Out of it, near a 180° arc (where the Lambert plane is
+  // ill-defined), the re-aim would turn into a plane change of 1–1.7 km/s.
+  const z: Vec3 = hop ? [...ECLIPTIC_NORMAL] : [0, 0, 1]
   const n = unit(sub(z, mul(sHat, dot3(z, sHat))))
   const e = 1 + (r0 * vInf * vInf) / earth.mu
   const pHat = periapsisDirection(sHat, n, e, 1)
@@ -456,7 +480,7 @@ function marsSetup(v: VoyageSpec, choice: VoyageChoice): VoyageSetup {
   const arriveMet = DEPARTURE_AT + arc.tof
   const offset = aimOffset(arc.vInfIn, rp, target.mu)
   const dep = departureDv(r0, vInf, earth.mu)
-  numbers.burns = [{ label: 'Departure', dv: dep }, { label: 'Ion re-aim', dv: 0 }, { label: 'Ion trim', dv: 0 }]
+  numbers.burns = [{ label: 'Departure', dv: dep }, { label: hop ? 'Tug re-aim' : 'Ion re-aim', dv: 0 }, { label: hop ? 'Tug trim' : 'Ion trim', dv: 0 }]
   numbers.ideal = dep
   numbers.c3 = arc.c3
   numbers.vInf = len3(arc.vInfIn)
@@ -464,10 +488,10 @@ function marsSetup(v: VoyageSpec, choice: VoyageChoice): VoyageSetup {
   numbers.periapsisMet = arriveMet
   const plan: PlannedBurn[] = [
     { at: { kind: 'time', t: DEPARTURE_AT }, cut: { kind: 'c3', value: arc.c3 } },
-    { at: { kind: 'soi', body: 'sun' }, cut: { kind: 'lambert', value: arriveMet }, stage: 'sat', target: { body: v.target, offset } },
-    { at: { kind: 'soi', body: v.target }, cut: { kind: 'aim', value: v.periapsisKm! * 1000 }, stage: 'sat' },
+    { at: { kind: 'soi', body: starOf(v) }, cut: { kind: 'lambert', value: arriveMet }, ...fix, target: { body: v.target, offset } },
+    { at: { kind: 'soi', body: v.target }, cut: { kind: 'aim', value: v.periapsisKm! * 1000 }, ...fix },
   ]
-  return { epoch, patched: { epoch, bodies }, body: 'earth', r: start.r, v: start.v, keep: 'kick', plan, numbers }
+  return { epoch, patched: { epoch, bodies }, body: home, r: start.r, v: start.v, keep: 'kick', plan, numbers }
 }
 
 /**
@@ -648,8 +672,8 @@ export function watchVoyage(w: VoyageWatch, sim: Simulation, target: BodyId, sta
     if (s.body === 'sun') w.after = heliocentricApsides(s.r, s.v)
   }
   if (s.body !== startBody && w.escapedMet === null) w.escapedMet = sim.met
-  // The departure from Earth: C3 holds along the conic once the burn is over.
-  if (startBody === 'earth' && s.body === 'earth' && target !== 'moon' && s.stages.kick.ignited && !sim.isBurning('kick')) {
+  // The departure from a planet (the Earth, or a hop's start): C3 holds along the conic once the burn is over.
+  if (BODIES[startBody].parent !== null && s.body === startBody && BODIES[target].parent !== startBody && s.stages.kick.ignited && !sim.isBurning('kick')) {
     w.departureC3 = dot3(s.v, s.v) - (2 * mu) / len3(s.r)
   }
 }
@@ -687,10 +711,13 @@ export type VoyageFail = 'missed-soi' | 'no-capture' | 'wrong-orbit' | 'too-low'
  * The verdict once it is decided (null: still flying). Crashes and aborts
  * are the session's; here: the goal met, or a way it can no longer be.
  */
-export function voyageVerdict(goal: VoyageGoal, sim: Simulation, w: VoyageWatch, x: { burning: boolean; planDone: boolean; deadlineMet: number | null }): { success: boolean; reason: VoyageFail | null } | null {
+export function voyageVerdict(goal: VoyageGoal, sim: Simulation, w: VoyageWatch, x: { burning: boolean; planDone: boolean; deadlineMet: number | null; plannedC3?: number | null }): { success: boolean; reason: VoyageFail | null } | null {
   const check = checkVoyageGoal(goal, sim, w, x.burning)
   if (x.burning) return null
   const s = sim.state
+  // The departure stage ran dry short of the planned C3: the arc it left on goes nowhere near the target.
+  const k = s.stages.kick
+  if (x.plannedC3 != null && sim.departure && k.ignited && k.fuel <= 0 && w.soiMet === null && w.departureC3 !== null && w.departureC3 < x.plannedC3 - 0.02 * Math.abs(x.plannedC3)) return { success: false, reason: 'fuel' }
   if (goal.type === 'capture') {
     if (check.met) return { success: true, reason: null }
     if (s.body === goal.body) {

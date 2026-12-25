@@ -29,7 +29,7 @@ import { padMissM, stagingSnapshot } from './landingPlan'
 import { RendezvousFlight, rendezvousStart, type RendezvousFlown } from './rendezvous'
 import { bodyState, type BodyId } from '@/sim/bodies'
 import { extFlightsFor, extGoalCheck } from './extFlight'
-import type { HeavyFlight, HeavyFlown } from './heavy'
+import { heavyInclinationDeg, type HeavyFlight, type HeavyFlown } from './heavy'
 import { strangeFlightFor, strangeSimOptions, type StrangeFlight, type StrangeFlown } from './strange'
 import type { RealFlown, RealOrbitFlight } from './realOrbits'
 import { isLanderGoal, LanderFlight, type LanderFlown } from './lander'
@@ -531,7 +531,8 @@ export class FlightSession {
     this.targetAltitude = goalAltitude(level)
     this.goalInclination = level.goal.type === 'orbit' ? goalInclinationDeg(level, this.site) : null
     // Aim for what a direct ascent from this site can reach (a pad above the goal inclination flies due east).
-    const inclination = flyableInclinationDeg(level, this.site)
+    // 45: a launch to the west aims at 180° (the sim's reference heading points west from the pad).
+    const inclination = heavyInclinationDeg(level, opts.plan) ?? flyableInclinationDeg(level, this.site)
     const lap = level.autopilot ?? {}
     const aimAltitude = lap.targetAltitudeKm !== undefined ? lap.targetAltitudeKm * 1000 : this.targetAltitude
     // Act VI: a voyage starts about its own body, on patched conics from its epoch.
@@ -1007,7 +1008,7 @@ export class FlightSession {
     const planDone = this.mem.phase === 'done' || this.mem.burnIndex >= this.autopilot.plan.length
     // An encounter or a flyby has a date: the arrival on the plan, with slack for the corrections.
     const deadlineMet = n && n.periapsisMet !== null && goal.type !== 'capture' ? n.periapsisMet * 1.1 + 5 * 86_400 : null
-    const v = voyageVerdict(goal, this.sim, w, { burning: this.burning, planDone, deadlineMet })
+    const v = voyageVerdict(goal, this.sim, w, { burning: this.burning, planDone, deadlineMet, plannedC3: n?.c3 })
     if (!v) return
     this.finish(v.success ? 'success' : 'fail', v.reason)
   }

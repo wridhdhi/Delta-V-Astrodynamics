@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { fieldPreview, type FieldChoice, type FieldPreview } from '@/game/fieldFlight'
 import { getLevel, type LevelMeta } from '@/game/levels'
+import { hopTargetOf, hopTofOf } from '@/game/binaryHop'
 import { captureAbOf, targetAbOf, tofDaysOf } from '@/game/nbodyLevel'
 import { captureArc, WSB_ARCS } from '@/game/threeBody'
 import { useApp } from '@/store/app'
@@ -18,7 +19,8 @@ const kms = (ms: number | null) => (ms === null || !Number.isFinite(ms) ? '—' 
  * on the flight's own model (the CR3BP, the Sun-perturbed bicircular model,
  * or the n-body field). 9.1 the TLI Δv; 9.2 the trim interval; 9.3 the
  * route and launch day; 10.2 the capture radius; 10.3 the target orbit and
- * time of flight. The plot redraws when a slider is let go.
+ * time of flight; 12.4 the target planet and time of flight. The plot
+ * redraws when a slider is let go.
  */
 export function FieldPlanner({ onSave }: { onSave: () => void }) {
   const levelId = useApp((s) => s.levelId)
@@ -26,7 +28,7 @@ export function FieldPlanner({ onSave }: { onSave: () => void }) {
   const plan = usePlanChoice()
   const set = useDesign((s) => s.setVoyageChoice)
   const d = useDesignDerived()
-  const choice: FieldChoice = { tliMs: plan.tliMs, trimDays: plan.trimDays, route: plan.route, arc: plan.arc, captureAb: plan.captureAb, targetAb: plan.targetAb, tofDays: plan.tofDays }
+  const choice: FieldChoice = { tliMs: plan.tliMs, trimDays: plan.trimDays, route: plan.route, arc: plan.arc, captureAb: plan.captureAb, targetAb: plan.targetAb, tofDays: plan.tofDays, hopTarget: plan.hopTarget }
   const key = JSON.stringify(choice)
   const preview = useMemo(() => fieldPreview(level, JSON.parse(key) as FieldChoice), [level, key])
   const commit = (patch: FieldChoice) => set(levelId, patch)
@@ -95,6 +97,7 @@ function Controls({ level, choice, commit }: { level: LevelMeta; choice: FieldCh
   if (tb?.kind === 'l1') return <TliControl level={level} choice={choice} commit={commit} />
   if (tb?.kind === 'halo') return <TrimControl level={level} choice={choice} commit={commit} />
   if (tb?.kind === 'capture') return <CaptureControl level={level} choice={choice} commit={commit} />
+  if (level.binaryHop) return <HopControls level={level} choice={choice} commit={commit} />
   return <NBodyControls level={level} choice={choice} commit={commit} />
 }
 
@@ -163,6 +166,30 @@ function TransferControl({ level, choice, commit }: CtlProps) {
       <Slider aria-label="Target radius" value={[ab]} min={t.minAb} max={t.maxAb} step={t.stepAb} tone="ink" onValueChange={([x]) => x !== undefined && setAb(x)} onValueCommit={([x]) => x !== undefined && commit({ targetAb: x })} />
       <span className="w-[64px] shrink-0 text-right text-sm tabular-nums">in {days} d</span>
       <Slider aria-label="Time of flight" value={[days]} min={t.minDays} max={t.maxDays} step={1} tone="ink" onValueChange={([x]) => x !== undefined && setDays(x)} onValueCommit={([x]) => x !== undefined && commit({ tofDays: x })} />
+    </div>
+  )
+}
+
+/** 12.4: the planet to hop to and the time of flight (one row). */
+function HopControls({ level, choice, commit }: CtlProps) {
+  const spec = level.binaryHop!
+  const t = spec.tof
+  const target = hopTargetOf(spec, choice)
+  const [days, setDays] = useDraft(hopTofOf(spec, choice))
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex shrink-0 rounded-[10px] border border-line bg-white/70 p-[3px]" role="radiogroup" aria-label="Target planet">
+        {spec.targets.map((id) => {
+          const p = spec.planets.find((x) => x.id === id)!
+          return (
+            <Button key={id} variant="segment" size="sm" className="h-[24px] px-2.5 text-xs" role="radio" aria-checked={target === id} data-active={target === id} onClick={() => commit({ hopTarget: id })}>
+              {p.candidate ? `${p.name} (unconfirmed)` : p.name}
+            </Button>
+          )
+        })}
+      </div>
+      <span className="w-[64px] shrink-0 text-right text-sm tabular-nums">in {days} d</span>
+      <Slider aria-label="Time of flight" value={[days]} min={t.minDays} max={t.maxDays} step={t.stepDays} tone="ink" onValueChange={([x]) => x !== undefined && setDays(x)} onValueCommit={([x]) => x !== undefined && commit({ tofDays: x })} />
     </div>
   )
 }

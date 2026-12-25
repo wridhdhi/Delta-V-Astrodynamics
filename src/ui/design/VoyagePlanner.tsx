@@ -8,6 +8,7 @@ import { turnAngle } from '@/sim/conics'
 import { DEG } from '@/sim/constants'
 import { useApp } from '@/store/app'
 import { useDesign, useDesignDerived, usePlanChoice } from '@/store/design'
+import { hopBestOnDay, hopDepartureDv, hopNumbers } from '@/game/otherSuns'
 import { fmtKms, fmtSpan } from '../format'
 import { SaveLaunchButtons } from './AutosizeCard'
 
@@ -41,7 +42,7 @@ export function VoyagePlanner({ onSave }: { onSave: () => void }) {
     <section className="hud-card absolute bottom-3 right-3 flex h-[300px] w-[512px] flex-col gap-3 p-4" aria-label="Voyage planner">
       <div className="flex min-h-0 flex-1 flex-col gap-2 rounded-xl border border-line p-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">{TITLE[v.kind]}</h2>
+          <h2 className="text-base font-semibold">{v.kind === 'hop' ? `Porkchop · ${BODIES[v.from!].name} → ${BODIES[v.target].name}` : TITLE[v.kind]}</h2>
           <Badge dot={fits ? 'emerald' : 'red'}>
             Plan {kms(n.ideal)} · on board {kms(have)}
           </Badge>
@@ -50,6 +51,8 @@ export function VoyagePlanner({ onSave }: { onSave: () => void }) {
           <Lunar v={v} choice={choice} setup={setup} commit={commit} />
         ) : v.kind === 'mars' ? (
           <Mars v={v} choice={choice} setup={setup} commit={commit} />
+        ) : v.kind === 'hop' ? (
+          <Hop v={v} choice={choice} setup={setup} commit={commit} />
         ) : v.kind === 'flyby' ? (
           <Flyby v={v} choice={choice} setup={setup} commit={commit} />
         ) : (
@@ -69,6 +72,7 @@ const TITLE: Record<VoyageSpec['kind'], string> = {
   mars: 'Porkchop · Earth → Mars',
   flyby: 'Venus flyby',
   capture: 'Capture at Jupiter',
+  hop: 'Porkchop',
 }
 
 interface PartProps {
@@ -133,6 +137,34 @@ function Mars({ v, choice, setup, commit }: PartProps) {
       <div className="grid grid-cols-[1fr_96px] gap-x-3 gap-y-0.5 text-sm">
         <Pair label={`Yours (blue): leave ${dateOf(v.epoch, day)} · ${tof} days · v∞ at Mars ${kms(n.vInf)}`} value={c3Text(n.c3)} />
         <Pair label={`Least C3 (green): leave ${dateOf(v.epoch, chart.min.departDay)} · ${chart.min.tofDays} days`} value={c3Text(chart.min.c3)} />
+      </div>
+    </>
+  )
+}
+
+/** Act XII hops: the porkchop again, with the synodic period that spaces its valleys and the wait to the next one. */
+function Hop({ v, choice, setup, commit }: PartProps) {
+  const p = v.porkchop!
+  const chart = useMemo(() => porkchop(v), [v])
+  const h = useMemo(() => hopNumbers(v), [v])
+  const n = setup.numbers
+  const day = choice.departDay ?? p.defaultDepartDay
+  const tof = choice.tofDays ?? p.defaultTofDays
+  const dv = hopDepartureDv(v, day, tof)
+  const now = useMemo(() => hopBestOnDay(v, 0), [v])
+  const to = BODIES[v.target].name
+  const d = (s: number) => (s / DAY_S).toFixed(2)
+  // Phase angles shown signed: the target ahead (+) or behind (−) the start planet.
+  const deg = (rad: number) => { const x = ((rad * 180) / Math.PI + 540) % 360 - 180; return `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(0)}°` }
+  return (
+    <>
+      <PorkchopGrid chart={chart} spec={v} day={day} tof={tof} onPick={(departDay, tofDays) => commit({ departDay, tofDays })} />
+      <div className="grid grid-cols-[1fr_96px] gap-x-3 gap-y-0.5 text-sm">
+        <Pair label={`Yours (blue): leave day ${day} · ${tof.toFixed(1)} d · C3 ${c3Text(n.c3)}`} value={kms(dv)} />
+        <Pair label={`Least (green): day ${chart.min.departDay} · ${chart.min.tofDays.toFixed(1)} d · C3 ${c3Text(chart.min.c3)}`} value={kms(h.departureMin)} />
+        <Pair label={`Burn now (day 0): the cheapest arc, ${now.tofDays.toFixed(1)} d`} value={kms(now.dv)} />
+        <Pair label={`Windows every S = 1/|1/${d(h.periodFrom)} − 1/${d(h.periodTo)}| =`} value={`${d(h.synodic)} days`} />
+        <Pair label={`Phase of ${to}: day 0 ${deg(h.phaseAtEpoch)}, Hohmann ${deg(h.phaseNeed)}`} value={`wait ${d(h.waitFromEpoch)} d`} muted />
       </div>
     </>
   )

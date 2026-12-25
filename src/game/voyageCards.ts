@@ -9,6 +9,7 @@ import { turnAngle } from '@/sim/conics'
 import type { SimEvent, SimEventType, Simulation } from '@/sim/simulation'
 import { cross3, len3 } from '@/sim/vec3'
 import type { KeplerCard } from './kepler'
+import { hopCard } from './otherSunsCards'
 import { AU, heliocentricApsides, ionSpiral, type VoyageNumbers, type VoyageSpec } from './voyage'
 
 /** What a voyage card needs besides the sim. */
@@ -44,6 +45,9 @@ function burnDv(sim: Simulation, ev: SimEvent): number {
 /** The card of one Act VI rail event (null: none for it). */
 export function voyageCard(type: SimEventType, sim: Simulation, ev: SimEvent, ctx: VoyageCardContext, n: number): KeplerCard | null {
   const k = ctx.spec.kind
+  // Act XII hops: their own cards first (otherSunsCards.ts).
+  const hc = k === 'hop' ? hopCard(type, sim, ev, ctx, n) : null
+  if (hc) return hc
   const x = state(sim)
   const target = ctx.spec.target
   const T = BODIES[target]
