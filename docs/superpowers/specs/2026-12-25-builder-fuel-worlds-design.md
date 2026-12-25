@@ -175,8 +175,9 @@ the scene keeps the rocket):
 
 Act XI · Strange Worlds
 
-- 38 **Pebble** — a 400 m rubble-pile asteroid and a 40 m rocket (~1/10 of it).
-  Escape speed ≈ 0.4 m/s: the main engine is far too much; orbit on gentle RCS.
+- 38 **Pebble** — a rubble-pile asteroid sized so the rocket is ~1/10 of its
+  diameter (ρ ≈ 2,000 kg/m³). Escape speed `v_esc = R √(8πGρ/3)`: ≈ 0.26 m/s
+  at R = 250 m. The main engine is far too much; orbit on gentle RCS.
   Gravity is no longer uniform across the rocket: model per-station gravity and
   the gravity-gradient torque honestly (the point-mass assumption breaks here).
 - 39 **Spinner** — a planet near break-up spin (day of a few hours): launching
