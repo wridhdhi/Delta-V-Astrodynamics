@@ -1,5 +1,5 @@
 /**
- * KEPLER cards of the Act XII hops (43–44): the departure in (or out of)
+ * KEPLER cards of the Act XII hops (43–44): the departure in (or off)
  * the window, the tug's re-aim and trim, the way out of the start planet's
  * sphere of influence and the pass at the target. Every number is read from
  * the sim at the event or from the planner's numbers (voyage.ts, otherSuns.ts).
@@ -7,7 +7,7 @@
  */
 import { BODIES, bodyState } from '@/sim/bodies'
 import { G0 } from '@/sim/constants'
-import { turnAngle } from '@/sim/conics'
+import { departureDv, turnAngle } from '@/sim/conics'
 import type { SimEvent, SimEventType, Simulation } from '@/sim/simulation'
 import { cross3, len3 } from '@/sim/vec3'
 import type { KeplerCard } from './kepler'
@@ -46,9 +46,11 @@ export function hopCard(type: SimEventType, sim: Simulation, ev: SimEvent, ctx: 
   if (type === 'departure-ignition' && s.body === v.from) {
     const vp = Math.sqrt(plannedC3 + (2 * mu) / r)
     const pc = porkchop(v)
+    // Off the window: the cell costs over a quarter more than the porkchop's least.
+    const off = departureDv(r, vInfOut, mu) > 1.25 * h.departureMin
     return {
       type,
-      title: 'Departure · the window',
+      title: off ? 'Departure · off the window' : 'Departure · the window',
       text: `Your porkchop cell needs C3 = ${c3t(plannedC3)} km²/s² out of ${from.name}'s sphere of influence. The least on the grid is ${c3t(pc.min.c3)} km²/s², leaving on day ${pc.min.departDay}. ${from.name} and ${to.name} line up again every ${days(h.synodic)} days.`,
       equation: `v_p = √(C3 + 2μ/r) = √(${c3t(plannedC3)} + 2·${muKm(mu)}/${km0(r)}) = ${kms(vp, 3)} km/s, Δv = ${Math.round(vp - speed)} m/s`,
       more:
@@ -95,7 +97,7 @@ export function hopCard(type: SimEventType, sim: Simulation, ev: SimEvent, ctx: 
         title: dry ? 'Tug dry · short of the window' : 'Cut-off · short',
         text: `${dvText} and the tug is ${dry ? 'empty' : 'off'} at C3 = ${c3t(c3Now)} km²/s². The arc of your cell needs ${c3t(plannedC3)} km²/s²: this one goes nowhere near ${to.name}.`,
         equation: `Δv_tug = Isp·g₀·ln(m₀/m_f) = ${kick ? kick.engine.ispVac : '—'} · 9.807 · ln(${(ev.m0 ?? 0).toFixed(0)} / ${(ev.mf ?? 0).toFixed(0)}) = ${dvText}`,
-        more: `A cell in the window needs less: ${kms(h.departureMin)} km/s at the porkchop's least. A lighter payload leaves the tug more: m₀/m_f grows as the dry mass shrinks.`,
+        more: `A cell in the window needs less: ${kms(h.departureMin)} km/s at the porkchop's least, on day ${porkchop(v).min.departDay}. A parking orbit costs nothing to wait in. A lighter payload leaves the tug more: m₀/m_f grows as the dry mass shrinks.`,
       }
     }
     if (s.body === v.from) {

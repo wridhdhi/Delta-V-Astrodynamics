@@ -136,3 +136,66 @@ describe('Act XII · 12.1 Red Dwarf Hop', () => {
     expect(p.r.reason).toBe('fuel')
   }, 60_000)
 })
+
+describe('Act XII · 12.2 Wait or Burn', () => {
+  const l = () => getLevel('12.2')
+  const v = () => l().voyage!
+  const best = () => ({ departDay: porkchop(v()).min.departDay, tofDays: porkchop(v()).min.tofDays })
+
+  it('the window closed 2.75 days ago: S = 12.5 days, the next valley on day 9.75 at 3.5 km/s; burning now costs 6.5 km/s even the long way round', () => {
+    const h = hopNumbers(v())
+    expect(h.synodic / DAY).toBeCloseTo(12.5, 9)
+    const pc = porkchop(v())
+    expect(pc.min.departDay).toBeCloseTo(9.75, 9)
+    expect(h.synodic / DAY - pc.min.departDay).toBeCloseTo(2.75, 6)
+    expect(Math.abs(h.waitFromEpoch / DAY - pc.min.departDay)).toBeLessThan(0.25)
+    expect(h.departureMin).toBeGreaterThan(3_450)
+    expect(h.departureMin).toBeLessThan(3_650)
+    // Today: the cheapest cell on the grid is the plan's default, a 6.9-day arc past 180°.
+    const now = hopBestOnDay(v(), 0)
+    expect(now.tofDays).toBeCloseTo(v().porkchop!.defaultTofDays, 6)
+    expect(now.dv).toBeGreaterThan(6_400)
+    // Day 0 is the cheapest day until the valley: the cost climbs to a 30+ km/s wall before it falls.
+    const days = pc.departDays.filter((d) => d < 9)
+    for (const d of days) expect(hopBestOnDay(v(), d).dv).toBeGreaterThanOrEqual(now.dv - 1)
+    expect(Math.max(...days.map((d) => hopBestOnDay(v(), d).dv))).toBeGreaterThan(30_000)
+  })
+
+  it('the builder: no payload buys the burn now (the cubesats leave the tug 5.6 km/s); in the window the smallsat and cubesats fit, the probe does not', () => {
+    expect(builderSteps(l())).toEqual(['mission', 'payload', 'delivery', 'review'])
+    const dv = (p: VehicleConfig['payloadId'], plan: { departDay?: number; tofDays?: number }) => buildChecks(l(), withPayload(p), undefined, plan).find((x) => x.id === 'dv')!
+    for (const p of ['smallsat', 'cubesats', 'probe'] as const) expect(dv(p, {}).ok).toBe(false)
+    expect(dv('smallsat', best()).ok).toBe(true)
+    expect(dv('cubesats', best()).ok).toBe(true)
+    expect(dv('probe', best()).ok).toBe(false)
+    expect(session(l(), withPayload('cubesats')).sim.remainingDeltaV().total).toBeLessThan(levelNeed(l(), undefined, {}).total)
+  }, 60_000)
+
+  it('waiting for the window on the smallsat: departure 3.55 km/s, re-aim under 0.5 km/s, 600 km past Ash, ★★★', () => {
+    const s = session(l(), withPayload('smallsat'), best())
+    expect(s.sim.state.body).toBe('flint')
+    const { r, titles } = fly(s)
+    expect(r.outcome).toBe('success')
+    expect(r.stars.stars).toBe(3)
+    const b = r.voyage!.burns.map((x) => x.dv)
+    expect(b[0]!).toBeGreaterThan(3_500)
+    expect(b[0]!).toBeLessThan(3_650)
+    expect(b[1]!).toBeLessThan(500)
+    expect(r.voyage!.periapsisAlt! / 1000).toBeGreaterThan(200)
+    expect(r.voyage!.periapsisAlt! / 1000).toBeLessThan(2000)
+    expect(r.voyage!.soiMet! / DAY).toBeLessThan(4)
+    expect(titles).toContain('Departure · the window')
+    expect(titles).toContain('Periapsis · Ash')
+    expect(r.breakpointsSkipped).toBe(0)
+  }, 60_000)
+
+  it('burning now runs the tug dry short of today’s C3: fail on Δv, even with the cubesats', () => {
+    for (const p of ['cubesats', 'smallsat'] as const) {
+      const d = fly(session(l(), withPayload(p)))
+      expect(d.r.outcome).toBe('fail')
+      expect(d.r.reason).toBe('fuel')
+      expect(d.titles).toContain('Departure · off the window')
+      expect(d.titles).toContain('Tug dry · short of the window')
+    }
+  }, 60_000)
+})

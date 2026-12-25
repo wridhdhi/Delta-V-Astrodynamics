@@ -71,6 +71,75 @@
         "max": 10,
         "label": "C3 within 10% of the porkchop's least"
       }
+    },
+    {
+      "id": "12.2",
+      "name": "Wait or Burn",
+      "brief": "The Ash window closed three days ago. Burn now, or wait for the next one?",
+      "text": "Ash is Cinder’s outer planet: 0.20 Earth masses, a year of 8.33 days. Flint and Ash line up every S = 1/|1/5 − 1/8.33| = 12.5 days, and the last window closed 2.75 days ago while the tug flew the Ember hop. The plan says burn now: today’s cheapest arc swings the long way round in 6.9 days for 6.5 km/s, more than the tug holds even with the cubesats. In a parking orbit, waiting costs nothing but time. Find the next valley on the porkchop.",
+      "goal": {
+        "type": "encounter",
+        "body": "ash",
+        "periapsisMinKm": 200,
+        "periapsisMaxKm": 2000
+      },
+      "voyage": {
+        "kind": "hop",
+        "epoch": "2041-03-05T12:00:00Z",
+        "from": "flint",
+        "target": "ash",
+        "bodies": [
+          "flint",
+          "cinder",
+          "ash"
+        ],
+        "parkingKm": 300,
+        "periapsisKm": 600,
+        "porkchop": {
+          "departDays": 12,
+          "departStepDays": 0.25,
+          "tofMinDays": 1,
+          "tofMaxDays": 7,
+          "tofStepDays": 0.1,
+          "defaultDepartDay": 0,
+          "defaultTofDays": 6.9
+        }
+      },
+      "build": {
+        "payloads": [
+          "smallsat",
+          "cubesats",
+          "probe"
+        ],
+        "deliveries": [
+          "tug"
+        ],
+        "boosters": []
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.05,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": true,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": [
+        "departure-ignition",
+        "departure-cutoff",
+        "soi-exit",
+        "departure-ignition",
+        "departure-cutoff",
+        "soi-enter",
+        "departure-ignition",
+        "departure-cutoff",
+        "periapsis"
+      ],
+      "precision": {
+        "metric": "c3OverMinPct",
+        "max": 10,
+        "label": "C3 within 10% of the porkchop's least"
+      }
     }
   ]
 }

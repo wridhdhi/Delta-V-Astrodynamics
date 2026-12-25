@@ -8,7 +8,7 @@ import { turnAngle } from '@/sim/conics'
 import { DEG } from '@/sim/constants'
 import { useApp } from '@/store/app'
 import { useDesign, useDesignDerived, usePlanChoice } from '@/store/design'
-import { hopDepartureDv, hopNumbers } from '@/game/otherSuns'
+import { hopBestOnDay, hopDepartureDv, hopNumbers } from '@/game/otherSuns'
 import { fmtKms, fmtSpan } from '../format'
 import { SaveLaunchButtons } from './AutosizeCard'
 
@@ -151,6 +151,7 @@ function Hop({ v, choice, setup, commit }: PartProps) {
   const day = choice.departDay ?? p.defaultDepartDay
   const tof = choice.tofDays ?? p.defaultTofDays
   const dv = hopDepartureDv(v, day, tof)
+  const now = useMemo(() => hopBestOnDay(v, 0), [v])
   const to = BODIES[v.target].name
   const d = (s: number) => (s / DAY_S).toFixed(2)
   // Phase angles shown signed: the target ahead (+) or behind (−) the start planet.
@@ -161,6 +162,7 @@ function Hop({ v, choice, setup, commit }: PartProps) {
       <div className="grid grid-cols-[1fr_96px] gap-x-3 gap-y-0.5 text-sm">
         <Pair label={`Yours (blue): leave day ${day} · ${tof.toFixed(1)} d · C3 ${c3Text(n.c3)}`} value={kms(dv)} />
         <Pair label={`Least (green): day ${chart.min.departDay} · ${chart.min.tofDays.toFixed(1)} d · C3 ${c3Text(chart.min.c3)}`} value={kms(h.departureMin)} />
+        <Pair label={`Burn now (day 0): the cheapest arc, ${now.tofDays.toFixed(1)} d`} value={kms(now.dv)} />
         <Pair label={`Windows every S = 1/|1/${d(h.periodFrom)} − 1/${d(h.periodTo)}| =`} value={`${d(h.synodic)} days`} />
         <Pair label={`Phase of ${to}: day 0 ${deg(h.phaseAtEpoch)}, Hohmann ${deg(h.phaseNeed)}`} value={`wait ${d(h.waitFromEpoch)} d`} muted />
       </div>

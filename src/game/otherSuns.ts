@@ -4,7 +4,8 @@
  * flies (voyage.ts 'hop'). Pure.
  *
  * - Synodic period: the two planets line up again after
- *   S = 1 / |1/T₁ − 1/T₂| (Flint 4 d, Ember 8/3 d: 8 d, the 3:2 resonance).
+ *   S = 1 / |1/T₁ − 1/T₂| (Flint 5 d, Ember 3 d: 7.5 d, the 5:3 resonance;
+ *   Flint 5 d, Ash 25/3 d: 12.5 d).
  * - Phase angle φ: how far the target leads the start planet about the
  *   star, prograde. A Hohmann transfer needs φ = π − n_T·t_H (the target
  *   moves n_T·t_H while the craft flies half an ellipse); φ drifts at
@@ -58,7 +59,7 @@ const cache = new Map<string, HopNumbers>()
 
 /** The hop's window numbers (cached per voyage). */
 export function hopNumbers(v: VoyageSpec): HopNumbers {
-  const key = `${v.epoch}|${v.from}|${v.target}`
+  const key = `${v.epoch}|${v.from}|${v.target}|${JSON.stringify(v.porkchop)}`
   const hit = cache.get(key)
   if (hit) return hit
   const from = v.from ?? 'earth', to = v.target

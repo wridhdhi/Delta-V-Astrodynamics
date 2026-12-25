@@ -466,7 +466,11 @@ function marsSetup(v: VoyageSpec, choice: VoyageChoice): VoyageSetup {
   const vInf = len3(arc.vInfOut)
   const sHat = unit(arc.vInfOut)
   // The parking plane holds the asymptote; of those planes, the one nearest the equator.
-  const z: Vec3 = [0, 0, 1]
+  // A hop's start planet is tidally locked, its equator in its orbit plane (the frame keeps
+  // every spin axis on z): park in the ecliptic, so the hyperbola leaves the sphere of
+  // influence in the transfer plane. Out of it, near a 180° arc (where the Lambert plane is
+  // ill-defined), the re-aim would turn into a plane change of 1–1.7 km/s.
+  const z: Vec3 = hop ? [...ECLIPTIC_NORMAL] : [0, 0, 1]
   const n = unit(sub(z, mul(sHat, dot3(z, sHat))))
   const e = 1 + (r0 * vInf * vInf) / earth.mu
   const pHat = periapsisDirection(sHat, n, e, 1)
