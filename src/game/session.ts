@@ -30,6 +30,7 @@ import { RendezvousFlight, rendezvousStart, type RendezvousFlown } from './rende
 import { bodyState, type BodyId } from '@/sim/bodies'
 import { extFlightsFor, extGoalCheck } from './extFlight'
 import type { HeavyFlight, HeavyFlown } from './heavy'
+import { strangeFlightFor, strangeSimOptions, type StrangeFlight, type StrangeFlown } from './strange'
 import type { RealFlown, RealOrbitFlight } from './realOrbits'
 import { isLanderGoal, LanderFlight, type LanderFlown } from './lander'
 import { fieldSetup, type FieldFlight, type FieldFlown } from './fieldFlight'
@@ -172,6 +173,8 @@ export interface FlightResult {
   real?: RealFlown | null
   /** 10.1: the climb out of Gravis (see HeavyFlown). */
   heavy?: HeavyFlown | null
+  /** Act XI: the flight on a strange world (see StrangeFlown). */
+  strange?: StrangeFlown | null
   /** Lander levels (Act VII): the descent, entry or ascent as flown (see LanderFlown). */
   lander: LanderFlown | null
   /** Acts IX–X: a flight in a three-body or n-body field (see fieldFlight.ts). */
@@ -512,6 +515,8 @@ export class FlightSession {
   /** Act VIII: J₂ / drag flight (burns, watch, verdict); 10.1: the heavy-world ascent. */
   readonly real: RealOrbitFlight | null = null
   readonly heavy: HeavyFlight | null = null
+  /** Act XI: the flight computer of a strange world (strange.ts). */
+  readonly strange: StrangeFlight | null = null
   /** Act VII: the lander's flight computer and what it has flown. */
   readonly lander: LanderFlight | null = null
   /** Acts IX–X: the flight's own guidance in a three-body or n-body field. */
@@ -544,6 +549,7 @@ export class FlightSession {
       ...(level.lander && { body: level.lander.body, padLatitudeDeg: 0 }),
       ...field?.sim,
       ...(level.fluid && { fluid: level.fluid }),
+      ...strangeSimOptions(level),
     })
     this.planChoice = { ...opts.plan }
     this.needTotal = levelNeed(level, this.site, this.planChoice).total
@@ -594,6 +600,8 @@ export class FlightSession {
     this.real = ext.real
     this.heavy = ext.heavy
     if (this.real) for (let i = 0; i < 3; i++) this.liftoffR[i] = this.sim.state.r[i]!
+    this.strange = strangeFlightFor(level, this.sim, this.planChoice, this.config)
+    if (this.strange?.startsInOrbit) for (let i = 0; i < 3; i++) this.liftoffR[i] = this.sim.state.r[i]!
     if (level.lander && isLanderGoal(level.goal)) {
       // Act VII: in orbit, at the top of the air or on the surface (the lander sets its own start).
       this.lander = new LanderFlight(level.lander, level.goal, this.sim, this.planChoice)
@@ -976,8 +984,8 @@ export class FlightSession {
   }
 
   /** Act VIII / 10.1: the level's own flight (null on other levels). */
-  private get ext(): RealOrbitFlight | HeavyFlight | null {
-    return this.real ?? this.heavy
+  private get ext(): RealOrbitFlight | HeavyFlight | StrangeFlight | null {
+    return this.real ?? this.heavy ?? this.strange
   }
 
   /** Central body the flown path is stored about. */
@@ -1316,7 +1324,8 @@ export class FlightSession {
       },
       voyage: this.voyagePrecision(),
       real: this.real?.precision() ?? null,
-      heavy: this.heavy ? { s2ShortKg: this.heavy.s2ShortKg() } : null,
+      heavy: this.heavy ? { s2ShortKg: this.heavy.s2ShortKg() } : this.strange ? { s2ShortKg: this.strange.s2ShortKg() } : null,
+      strange: this.strange?.precision() ?? null,
       field: this.field ? this.field.precision() : null,
       landing: landing && {
         missM: landing.landed ? landing.miss : null,
@@ -1360,6 +1369,7 @@ export class FlightSession {
       voyage: this.voyageFlown(),
       real: this.real?.flown() ?? null,
       heavy: this.heavy?.flown() ?? null,
+      strange: this.strange?.flown() ?? null,
       lander: this.lander ? this.lander.flown() : null,
       field: this.field ? this.field.flown() : null,
       stars: starsFor({ goalMet: success, margin, skipped: this.skipped.size, precisionMet: precision.met, secondMet }),
@@ -1451,6 +1461,8 @@ export class FlightSession {
     const s = this.sim.state
     if (this.over) return { label: 'Flight over', enabled: false }
     if (this.lander) return this.lander.nextStage()
+    const strange = this.strange?.nextStage()
+    if (strange) return strange
     if (this.sim.capsuleMode()) return this.capsuleStage()
     if (this.sim.boosterMode()) return this.boosterStage()
     // Act VI: the departure stage under the probe: light it, then drop it.
@@ -1507,6 +1519,8 @@ export class FlightSession {
   // -------------------------------------------------------------------------
 
   ignite() {
+    // Act XI: Pebble's RCS flight lifts on the quads; Tether's burns are on the flight computer's plan.
+    if (this.strange?.ignite()) return true
     return this.sim.ignite()
   }
 

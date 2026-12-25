@@ -18,6 +18,7 @@ import { LANDER_FAIL_TEXT, type LanderFailReason } from './landerText'
 import { isVoyageGoal } from './voyage'
 import { isRealOrbitGoal } from './realOrbits'
 import { isHeavyGoal } from './heavy'
+import { isStrangeGoal } from './strange'
 import { isLanderGoal } from './lander'
 import { isFieldGoal, type FieldFail, type FieldMetric } from './fieldFlight'
 
@@ -107,6 +108,8 @@ export function checkGoal(el: OrbitElements, goal: LevelGoal, ctx: GoalContext):
   if (isVoyageGoal(goal)) return { met: false }
   // Act VIII and 10.1 are checked by their own flights (realOrbits.ts, heavy.ts, through the session).
   if (isRealOrbitGoal(goal) || isHeavyGoal(goal)) return { met: false }
+  // Act XI: its flights check their own goals (strange.ts, through the session).
+  if (isStrangeGoal(goal)) return { met: false }
   // A lander is checked by its flight computer (lander.ts, through the session).
   if (isLanderGoal(goal)) return { met: false }
   // Acts IX–X: the field flight checks its own goal (fieldFlight.ts, through the session).
@@ -229,6 +232,7 @@ export type FailReason =
   | 'lifetime'
   | 'no-liftoff'
   | 'fell-back'
+  | 'escaped'
   | LanderFailReason
   | FieldFail
 
@@ -362,6 +366,10 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'No liftoff',
     text: 'Thrust at the pad was below the weight at this planet’s gravity: thrust-to-weight under 1. On a 1.4 g world the same stack weighs 1.4 times as much, and nothing leaves the ground until T / (m g) > 1.',
   },
+  escaped: {
+    title: 'Escaped',
+    text: 'The vehicle left for good: faster than escape speed v_esc = √(2μ/r), or out past the sphere where this body’s pull wins over its neighbour’s. Nothing brings it back.',
+  },
   'fell-back': {
     title: 'Fell back',
     text: 'Every stage burned out short of orbital speed. Orbit here needs √(μ/r) and the gravity loss grows with g: more thrust early (heavy boosters) and more Δv, or it falls back.',
@@ -458,6 +466,8 @@ export interface PrecisionInput {
   lander?: { batteryPct: number | null; propellantKg: number | null } | null
   /** Acts IX–X read-outs (null: not a field level). */
   field?: Partial<Record<FieldMetric, number>> | null
+  /** Act XI read-outs (null: not an Act XI level): the payload short of the level's mass, kg (null: no such test). */
+  strange?: { payloadShortKg: number | null; s2MarkShortKg: number | null } | null
 }
 
 export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
@@ -529,6 +539,10 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
     case 'radiusOverCriticalPct':
     case 'transferDays':
       return x.field?.[metric] ?? Infinity
+    case 'payloadShortKg':
+      return x.strange?.payloadShortKg ?? Infinity
+    case 's2MarkShortKg':
+      return x.strange?.s2MarkShortKg ?? Infinity
   }
 }
 

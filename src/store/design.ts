@@ -3,17 +3,21 @@ import { create } from 'zustand'
 import { autoSize, evaluateBuild, kickDeltaV, type AutosizeResult } from '@/game/autosize'
 import { planEntry, planGuided, type EntryPlan } from '@/game/entryPlan'
 import { planLanding, type LandingOutcome } from '@/game/landingPlan'
-import { getLevel, levelConfig, levelNeed, resolveSite, type FlightPlanChoice, type Need } from '@/game/levels'
+import { getLevel, levelConfig, levelNeed, resolveSite, startsInOrbit, type FlightPlanChoice, type Need } from '@/game/levels'
 import { loadBuild, loadBuilderUi, saveBuild, saveBuilderUi } from '@/game/save'
 import { isBuildLevel, liftoffNumbers, type BuilderStepId } from '@/game/builder'
 import { ENGINES, type EngineId } from '@/sim/parts'
 import { buildVehicle, DEFAULT_VEHICLE, type VehicleConfig, type VehicleSpec } from '@/sim/vehicle'
 import { voyageBuild, type VoyageChoice } from '@/game/voyage'
-import type { RealOrbitChoice } from '@/game/realOrbits'
+import type { RealOrbitChoice as RealOrbitOnly } from '@/game/realOrbits'
+import type { StrangeChoice } from '@/game/strange'
 import { heavyNumbers, isHeavyGoal } from '@/game/heavy'
 import type { LanderChoice } from '@/game/lander'
 import { isFieldLevel, type FieldChoice } from '@/game/fieldFlight'
 import { currentSiteId, useApp } from './app'
+
+/** Act VIII's choices, and Act XI's beside them (strange.ts: the heading, the kick, the target height). */
+type RealOrbitChoice = RealOrbitOnly & StrangeChoice
 
 export type DesignPart = 'payload' | 'kick' | 's2' | 's1' | 'boosters'
 export type ViewMode = 'transparent' | 'solid' | 'exploded'
@@ -149,7 +153,7 @@ export const useDesign = create<DesignState>((set, get) => ({
   runAutosize: (need) => {
     const app = useApp.getState()
     const level = getLevel(app.levelId)
-    const upperOnly = Boolean(level.start)
+    const upperOnly = startsInOrbit(level)
     const flown = levelConfig(get().config, level)
     const burns = levelNeed(level, resolveSite(level, currentSiteId(app)), planChoiceFor(app.levelId)).burns
     const kickBurn = flown.kick && burns ? burns[burns.length - 1] : undefined
@@ -333,7 +337,7 @@ export function useDesignDerived(): DesignDerived {
     const spec = buildVehicle(config)
     const level = getLevel(levelId)
     const need = levelNeed(level, resolveSite(level, siteId), plan)
-    const upperOnly = Boolean(level.start)
+    const upperOnly = startsInOrbit(level)
     const satelliteOnly = level.start?.satelliteOnly === true
     const capsule = Boolean(level.hardware?.includes('capsule'))
     // Act VI: only the departure stage and the probe fly (the launcher is gone).

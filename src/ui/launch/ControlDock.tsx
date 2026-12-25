@@ -279,7 +279,7 @@ function TimeWarp({ hud }: { hud: FlightHud }) {
       <div className="seg-track max-w-[320px]" role="radiogroup" aria-label="Time warp">
         {/* The voyage steps (100k×, 1M×) show only on an Act VI voyage. */}
         {/* Act VIII: up to 10M× on the J₂ rails, and 10 years a second (the decades warp) on a drag decay. */}
-        {WARP_STEPS.filter((w) => (hud.ext && hud.ext.kind !== 'heavy' ? w !== 2 && w !== 20 && (w <= 10_000_000 || hud.ext.decades) : w <= 10_000 || ((hud.voyage || hud.field) && w <= 1_000_000))).map((w) => (
+        {WARP_STEPS.filter((w) => (hud.ext && hud.ext.kind !== 'heavy' && hud.ext.kind !== 'strange' ? w !== 2 && w !== 20 && (w <= 10_000_000 || hud.ext.decades) : w <= 10_000 || ((hud.voyage || hud.field) && w <= 1_000_000))).map((w) => (
           <Button
             key={w}
             variant="segment"

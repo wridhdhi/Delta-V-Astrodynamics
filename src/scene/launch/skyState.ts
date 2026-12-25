@@ -24,7 +24,8 @@ export const useSkyDark = create<{ dark: boolean }>(() => ({ dark: false }))
  * (a pale sky on the pad, near-black by ~40 km), and zooming out to Orbit
  * shows space whatever the altitude.
  */
-export function skyDarkness(altitude: number, zoom: number): number {
-  const air = 1 - Math.pow(pressureRatio(Math.max(0, altitude)), 0.4)
+export function skyDarkness(altitude: number, zoom: number, pressure: (h: number) => number = pressureRatio): number {
+  // Air thicker than Earth's at sea level (Soup, 3 bar) stays a day sky: the ratio is clamped at 1.
+  const air = 1 - Math.pow(Math.min(1, pressure(Math.max(0, altitude))), 0.4)
   return Math.max(Math.min(1, air), smoothstep(0.6, 1.6, zoom))
 }

@@ -11,12 +11,13 @@ import { BODIES, type BodyId } from '@/sim/bodies'
 import { G0 } from '@/sim/constants'
 import { SLOSH_ZETA } from '@/sim/fluid'
 import { dispenserHeight, DISPENSER_LAYOUT, LAYOUT, TUG_LAYOUT } from '@/sim/layout'
+import { RCS_AXIS_FORCE } from '@/sim/rcs'
 import { BOOSTERS, ENGINE_ORDER, ENGINES, FAIRING_ENVELOPE, PAYLOADS, SLOTS, STOWED, type BoosterKind, type EngineId, type PayloadId } from '@/sim/parts'
 import { buildVehicle, stackFromSpec, stackMass, type DeltaVBudget, type StageSpec, type VehicleConfig } from '@/sim/vehicle'
 import { evaluateBuild } from './autosize'
 import { deliveryOf, DISPENSER_COUNTS, type DeliveryKind } from './buildSpec'
 import { isFieldLevel } from './fieldFlight'
-import { levelConfig, levelNeed, resolveSite, type FlightPlanChoice, type LaunchSite, type LevelMeta, type Need } from './levels'
+import { levelConfig, levelNeed, resolveSite, startsInOrbit, type FlightPlanChoice, type LaunchSite, type LevelMeta, type Need } from './levels'
 import { isEngineUnlocked } from './unlocks'
 import { voyageBuild } from './voyage'
 
@@ -60,7 +61,7 @@ export function isBuildLevel(level: LevelMeta): boolean {
 
 export function builderSteps(level: LevelMeta): BuilderStepId[] {
   if (!level.build) return []
-  return level.start ? MID_STEPS : PAD_STEPS
+  return startsInOrbit(level) ? MID_STEPS : PAD_STEPS
 }
 
 /** Surface gravity of a world, μ/R², m/s². */
@@ -97,7 +98,8 @@ export function levelWorld(level: LevelMeta, site: LaunchSite = resolveSite(leve
     spinMs: Math.abs(w) * b.radius * c,
     dayH: w !== 0 ? (2 * Math.PI) / Math.abs(w) / 3600 : Infinity,
     air: atm ? { rho0: atm.rho0, p0: atm.p0 } : null,
-    pr: atm ? Math.min(1, atm.p0 / 101_325) : 0,
+    // Air read against its own surface (p/p₀ = 1 there) caps at Earth's sea level; Soup's reads against Earth's (2.96 at 3 bar, bodies.ts).
+    pr: atm ? Math.min(Math.max(1, atm.pressureRatio(0)), atm.p0 / 101_325) : 0,
     latitudeDeg: site.latitudeDeg,
   }
 }
@@ -107,6 +109,8 @@ export function levelWorld(level: LevelMeta, site: LaunchSite = resolveSite(leve
 // ---------------------------------------------------------------------------
 
 const kms = (ms: number) => (ms / 1000).toFixed(2)
+/** A Δv with its unit: km/s, or cm/s under 1 m/s (Act XI · 38: a whole orbit of Pebble is 15 cm/s). */
+export const dvText = (ms: number) => (Math.abs(ms) < 1 ? `${(ms * 100).toFixed(1)} cm/s` : `${kms(ms)} km/s`)
 const tonnes = (kg: number) => (kg / 1000).toFixed(1)
 const kN = (n: number) => Math.round(n / 1000).toLocaleString('en-US')
 /** Thrust with its unit: kN, or N under a kilonewton (an ion engine). */
@@ -115,7 +119,7 @@ const thrustText = (n: number) => (n >= 1000 ? `${kN(n)} kN` : `${Math.round(n)}
 /** The vacuum Δv budget of what flies on this level (the whole stack from the pad; from orbit, only what is left). */
 export function stackBudget(level: LevelMeta, flown: VehicleConfig): DeltaVBudget {
   if (level.voyage || isFieldLevel(level) || level.lander) return voyageBuild(flown, 1).budget
-  return evaluateBuild(flown, 1, Boolean(level.start), level.start?.satelliteOnly === true, Boolean(level.hardware?.includes('capsule')), level.fluid).budget
+  return evaluateBuild(flown, 1, startsInOrbit(level), level.start?.satelliteOnly === true, Boolean(level.hardware?.includes('capsule')), level.fluid).budget
 }
 
 /** Liftoff thrust (at the surface's pressure), mass and T/W against the site's effective gravity. */
@@ -175,6 +179,8 @@ const withoutDelivery = (c: VehicleConfig): VehicleConfig => {
   delete o.kick
   delete o.tug
   delete o.dispenser
+  delete o.rcs
+  delete o.sat
   return o
 }
 
@@ -278,6 +284,17 @@ function deliveryOptions(kind: DeliveryKind, flown: VehicleConfig, option: MakeO
           () => `${n} × ${PAYLOADS.smallsat.mass} kg + ${SLOTS.dispenser.frameDry} kg frame · releases them one by one (J)`,
         ),
       )
+    case 'rcs':
+      return [
+        option(
+          'rcs',
+          'RCS quads · translation only',
+          (c) => ({ ...withoutDelivery(c), rcs: true, sat: { fuelFraction: 1 } }),
+          now === 'rcs',
+          (next) => stageMass(buildVehicle(next).sat),
+          () => `16 × 440 N hydrazine thrusters on the payload · ${(RCS_AXIS_FORCE[1] / 1000).toFixed(2)} kN along the axis, ${(RCS_AXIS_FORCE[0] / 1000).toFixed(2)} kN across · no main engine lit`,
+        ),
+      ]
     case 'lander':
     case 'aeroshell':
       return [option(kind, kind === 'lander' ? 'Lander · descent and ascent stages' : 'Aeroshell · heat shield and parachute', (c) => c, now === kind, (next) => stageMass(buildVehicle(next).kick), () => 'Loaded by the mission')]
@@ -370,6 +387,7 @@ export const CHECK_NAMES: Record<BuildCheckId, string> = {
 export function needWhy(n: Need): string {
   switch (n.kind) {
     case 'orbit':
+      if (Math.abs(n.ideal) < 1) return `need = v_orbit + losses − spin = ${dvText(n.ideal)} + ${dvText(n.losses)} − ${dvText(n.spin)} = ${dvText(n.total)}`
       return `need = v_orbit + losses − spin = ${kms(n.ideal)} + ${kms(n.losses)} − ${kms(n.spin)} = ${kms(n.total)} km/s`
     case 'hop':
       return `need = climb + losses = ${kms(n.ideal)} + ${kms(n.losses)} = ${kms(n.total)} km/s`
@@ -384,7 +402,7 @@ export function needWhy(n: Need): string {
 export function buildChecks(level: LevelMeta, config: VehicleConfig, site: LaunchSite = resolveSite(level), plan: FlightPlanChoice = {}): BuildCheck[] {
   const flown = levelConfig(config, level)
   const steps = builderSteps(level)
-  const pad = !level.start
+  const pad = !startsInOrbit(level)
   const out: BuildCheck[] = []
 
   // Δv against the Need.
@@ -395,7 +413,7 @@ export function buildChecks(level: LevelMeta, config: VehicleConfig, site: Launc
   out.push({
     id: 'dv',
     ok: dvOk,
-    text: need.total <= 0 ? `Δv ${kms(budget.total)} km/s · no burn needed here` : `Δv ${kms(budget.total)} km/s · needs ${kms(need.total)} km/s${dvOk ? '' : ` · short ${kms(need.total - budget.total)}`}`,
+    text: need.total <= 0 ? `Δv ${kms(budget.total)} km/s · no burn needed here` : `Δv ${kms(budget.total)} km/s · needs ${dvText(need.total)}${dvOk ? '' : ` · short ${kms(need.total - budget.total)}`}`,
     why: `Δv = Σ Isp·g₀·ln(m₀/m_f) = ${parts.length ? parts.map(kms).join(' + ') : '0'} = ${kms(budget.total)} km/s; ${needWhy(need)}`,
     fixStep: dvOk ? null : dvFix(level, flown, steps),
   })
@@ -474,7 +492,7 @@ export function stackWords(c: VehicleConfig): string[] {
 function missingParts(level: LevelMeta, flown: VehicleConfig, steps: BuilderStepId[]): { text: string; fixStep: BuilderStepId } | null {
   const b = level.build
   if (b && !b.deliveries.includes('direct') && deliveryOf(flown) === 'direct') return { text: 'No delivery stage: this payload cannot reach its orbit on Stage 2', fixStep: 'delivery' }
-  if (level.start) return null
+  if (startsInOrbit(level)) return null
   const lift = flown.s1.fuelFraction > 0 || flown.boosterCount > 0 || (flown.heavyBoosters ?? 0) > 0
   if (!lift) return { text: 'Nothing lifts it: Stage 1 is empty and there are no boosters', fixStep: steps.includes('s1') ? 's1' : 'boosters' }
   const orbit = level.goal.type !== 'altitude'

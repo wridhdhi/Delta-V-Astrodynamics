@@ -13,7 +13,8 @@ describe('builder: which levels and which steps', () => {
     expect(isBuildLevel(getLevel('6.1'))).toBe(false)
     expect(isBuildLevel(getLevel('1.1'))).toBe(true)
     expect(isBuildLevel(getLevel('10.1'))).toBe(true)
-    expect(allLevels().filter(isBuildLevel).map((l) => l.id)).toEqual(['1.1', '1.2', '1.3', '1.4', '10.1'])
+    // Acts I–X (the new worlds of Act XI on are all build levels: their own tests check them).
+    expect(allLevels().filter((l) => Number(l.id.split('.')[0]) <= 10).filter(isBuildLevel).map((l) => l.id)).toEqual(['1.1', '1.2', '1.3', '1.4', '10.1'])
   })
 
   it('a pad build walks every step; a mid-mission build only payload and delivery', () => {

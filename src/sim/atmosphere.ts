@@ -19,9 +19,14 @@ export function dynamicPressure(altitude: number, speedRelativeToAir: number): n
   return 0.5 * density(altitude) * speedRelativeToAir * speedRelativeToAir
 }
 
-/** Isp at a given pressure ratio: linear between sea-level and vacuum values. */
+/**
+ * Isp at a given pressure ratio: linear between sea-level and vacuum values
+ * (thrust falls by p·A_e). Past sea-level pressure (Act XI · 41 Soup, 3 bar)
+ * the line runs on down, and stops at zero: a nozzle that back pressure
+ * overwhelms gives nothing.
+ */
 export function ispAt(ispSl: number, ispVac: number, pRatio: number): number {
-  return ispVac + (ispSl - ispVac) * pRatio
+  return Math.max(0, ispVac + (ispSl - ispVac) * pRatio)
 }
 
 /**
