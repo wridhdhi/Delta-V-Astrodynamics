@@ -17,6 +17,7 @@ import { StackCard } from './StackCard'
 import { VoyagePlanner } from './VoyagePlanner'
 import { RealOrbitPlanner } from './RealOrbitPlanner'
 import { HeavyPlanner } from './HeavyPlanner'
+import { StrangePlanner } from './StrangePlanner'
 import { LanderPlanner } from './LanderDesign'
 import { FieldPlanner } from './FieldPlanner'
 import { isFieldLevel } from '@/game/fieldFlight'
@@ -35,7 +36,7 @@ export function DesignHud() {
   const save = useDesign((s) => s.save)
   const planner = useApp((s) => {
     const l = getLevel(s.levelId)
-    return l.lander ? 'lander' : l.realOrbit ? 'real' : l.goal.type === 'heavy' ? 'heavy' : l.rendezvous ? 'rendezvous' : l.voyage ? 'voyage' : isFieldLevel(l) ? 'field' : l.biElliptic ? 'transfer' : l.phasing ? 'phasing' : l.goal.type === 'entry' ? 'entry' : l.goal.type === 'landing' ? 'landing' : null
+    return l.lander ? 'lander' : l.realOrbit ? 'real' : l.goal.type === 'heavy' ? 'heavy' : l.goal.type === 'strange' ? 'strange' : l.rendezvous ? 'rendezvous' : l.voyage ? 'voyage' : isFieldLevel(l) ? 'field' : l.biElliptic ? 'transfer' : l.phasing ? 'phasing' : l.goal.type === 'entry' ? 'entry' : l.goal.type === 'landing' ? 'landing' : null
   })
 
   const autosize = () => {
@@ -62,6 +63,8 @@ export function DesignHud() {
         <RealOrbitPlanner onSave={save} />
       ) : planner === 'heavy' ? (
         <HeavyPlanner onSave={save} />
+      ) : planner === 'strange' ? (
+        <StrangePlanner onSave={save} />
       ) : planner === 'voyage' ? (
         <VoyagePlanner onSave={save} />
       ) : planner === 'field' ? (

@@ -12,10 +12,10 @@ import { R_EARTH } from '@/sim/constants'
 import { useApp } from '@/store/app'
 import { useFlight } from '@/store/flight'
 import { useProgress } from '@/store/progress'
-import { fmtHour, fmtKms, fmtLon, fmtMinSec, fmtSmallMs, formatMET } from '../format'
+import { fmtHour, fmtKms, fmtLon, fmtMinSec, fmtPct, fmtSmallMs, formatMET } from '../format'
 import { VoyageDebriefRows } from './VoyageDebrief'
 import { ExtDebriefRows } from './ExtRows'
-import { extPrecisionText, extWinText } from '@/game/realHud'
+import { extFailText, extPrecisionText, extWinText } from '@/game/realHud'
 import { LanderDebriefRows } from './LanderPanels'
 import { landerWinText, landerWinTitle } from './landerWords'
 import { FieldDebriefRows } from './FieldRows'
@@ -33,7 +33,7 @@ export function Debrief({ hud }: { hud: FlightHud }) {
   if (!r || !level) return null
 
   const win = r.outcome === 'success'
-  const fail = r.reason ? FAIL_TEXT[r.reason] : null
+  const fail = r.reason ? (extFailText(r) ?? FAIL_TEXT[r.reason]) : null
   const hop = hud.target.type === 'altitude'
   const next = nextLevel(level.id)
   const toDesign = () => {
@@ -83,7 +83,7 @@ export function Debrief({ hud }: { hud: FlightHud }) {
             ) : (
               <>
                 Δv margin at the end ≥ {Math.round(STAR2_MARGIN * 100)}%{' '}
-                <span className="text-muted">· {(r.margin * 100).toFixed(1)}% ({fmtKms(r.dvLeft)} km/s left)</span>
+                <span className="text-muted">· {fmtPct(r.margin)} ({fmtKms(r.dvLeft)} km/s left)</span>
               </>
             )}
           </Criterion>
@@ -162,6 +162,7 @@ function winTitle(hud: FlightHud, fromOrbit: boolean): string {
   if (hud.rendezvous) return hud.rendezvous.dock ? `Docked with ${hud.rendezvous.targetName}` : `On station by ${hud.rendezvous.targetName}`
   if (hud.field) return hud.field.kind === 'l1' ? 'Stopped at L1' : hud.field.kind === 'halo' ? 'On station on the halo' : hud.field.kind === 'capture' ? 'In orbit about the Moon' : hud.field.kind === 'binary' ? 'In orbit about two suns' : 'On the chosen orbit'
   if (hud.voyage) return hud.voyage.goal.type === 'capture' ? `In orbit about ${hud.voyage.targetName}` : hud.voyage.goal.type === 'flyby' ? `Past ${hud.voyage.targetName}, turned toward the Sun` : `Past ${hud.voyage.targetName}`
+  if (hud.ext?.winTitle) return hud.ext.winTitle
   if (hud.ext) return hud.ext.kind === 'sunsync' ? 'Sun-synchronous' : hud.ext.kind === 'molniya' ? 'Perigee frozen at 63.4°' : hud.ext.kind === 'decay' ? 'Back into the air in time' : `In orbit about ${hud.ext.bodyName ?? 'Gravis'}`
   if (hud.landing) return 'The booster is home'
   if (hud.entry) return hud.entry.target ? `Splashdown by the ${hud.entry.target.name.toLowerCase()}` : 'Splashdown'

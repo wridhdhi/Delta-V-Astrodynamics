@@ -9,12 +9,15 @@ import type { BodyId } from '@/sim/bodies'
 import { HeavyFlight, heavyOpts, isHeavyGoal, type HeavyChoice, type HeavyFail } from './heavy'
 import type { GoalCheck } from './mission'
 import { isRealOrbitGoal, RealOrbitFlight, type RealFail, type RealOrbitChoice, type RealOrbitGoal, type RealOrbitSpec } from './realOrbits'
+import type { StrangeFlight } from './strange'
 
 export type ExtFail = RealFail | HeavyFail
 
 export interface ExtFlights {
   real: RealOrbitFlight | null
   heavy: HeavyFlight | null
+  /** Act XI (strange.ts; built by the session beside these). */
+  strange?: StrangeFlight | null
 }
 
 interface LevelLike {
@@ -48,6 +51,13 @@ export function extGoalCheck(f: ExtFlights): GoalCheck {
     const el = f.heavy.sim.elements()
     const pe = el.e < 1 && el.peAlt >= f.heavy.goal.periapsisMinKm * 1000
     return { pe, met: f.heavy.verdict()?.outcome === 'success' }
+  }
+  if (f.strange) {
+    const el = f.strange.sim.elements()
+    const g = f.strange.goal
+    const pe = el.e < 1 && el.peAlt >= g.periapsisMinKm * 1000
+    const ap = el.e < 1 && (g.apoapsisMaxKm === undefined || el.apAlt <= g.apoapsisMaxKm * 1000)
+    return { pe, ap, met: f.strange.verdict()?.outcome === 'success' }
   }
   return { met: false }
 }

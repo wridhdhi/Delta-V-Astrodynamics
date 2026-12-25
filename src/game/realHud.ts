@@ -12,6 +12,7 @@ import { len3 } from '@/sim/vec3'
 import type { PrecisionResult } from './mission'
 import { argpRateDegYr, levelSolar, ltanHours, nodeRateDegDay, sunRa, type RealFlown } from './realOrbits'
 import type { FlightResult, FlightSession } from './session'
+import { strangeDebriefRows, strangeFailText, strangeHud, strangePrecisionText, strangeWinText } from './strangeHud'
 
 export interface ExtRow {
   label: string
@@ -26,13 +27,15 @@ export interface ExtRow {
 }
 
 export interface ExtHud {
-  kind: 'sunsync' | 'molniya' | 'decay' | 'heavy'
+  kind: 'sunsync' | 'molniya' | 'decay' | 'heavy' | 'strange'
   title: string
   rows: ExtRow[]
   /** The level's warp ladder tops out here (J₂ rails, decades warp). */
   decades: boolean
   /** The body a heavy-goal flight climbs out of (10.1 Gravis, 45 Widdershins). */
   bodyName?: string
+  /** The Debrief's title on a win (Act XI; absent: by kind). */
+  winTitle?: string
 }
 
 const SUN_DEG_DAY = (SUN_SYNC_RATE / DEG) * 86_400
@@ -130,6 +133,7 @@ export function extHud(session: FlightSession): ExtHud | null {
     ]
     return { kind: 'heavy', title: h.opts.world.id === 'gravis' ? 'Heavy world' : `${h.numbers.world} ascent`, rows, decades: false, bodyName: h.numbers.world }
   }
+  if (session.strange) return strangeHud(session.strange)
   return null
 }
 
@@ -179,6 +183,7 @@ export function extDebriefRows(r: FlightResult, session: FlightSession): ExtRow[
       { label: 'Losses (gravity · drag · steering)', value: `${(h.losses.gravity / 1000).toFixed(2)} · ${(h.losses.drag / 1000).toFixed(2)} · ${(h.losses.steering / 1000).toFixed(2)} km/s`, goal: '' },
     ]
   }
+  if (session.strange) return strangeDebriefRows(r, session.strange)
   return []
 }
 
@@ -188,7 +193,13 @@ export function extWinText(r: FlightResult): string | null {
   if (f?.kind === 'molniya') return `ω moved ${f.argpDriftDegYr !== null ? Math.abs(f.argpDriftDegYr).toFixed(3) : '—'}°/yr over ${(f.watchedDays / 365.25).toFixed(1)} years: the apogee still hangs over the north.`
   if (f?.kind === 'decay') return `Kite-7 came down after ${f.reentryYears?.toFixed(1) ?? '—'} years${f.sail ? ' on its sail' : ''}.`
   if (r.heavy) return `Periapsis ${km0(r.heavy.peAlt)} with ${Math.round(r.heavy.s2Left).toLocaleString('en-US')} kg of Stage 2 propellant left.`
+  if (r.strange) return strangeWinText(r.strange)
   return null
+}
+
+/** A fail text of the level's own, where FAIL_TEXT's general one does not say what happened (Act XI; null: FAIL_TEXT). */
+export function extFailText(r: FlightResult): { title: string; text: string } | null {
+  return strangeFailText(r)
 }
 
 /** Debrief text of an Act VIII / 10.1 precision metric (null: not one of theirs). */
@@ -208,6 +219,6 @@ export function extPrecisionText(p: PrecisionResult): string | null {
     case 's2ShortKg':
       return ok ? (p.value <= 0 ? '≥ 2 t left' : `${Math.round(2000 - p.value).toLocaleString('en-US')} kg left`) : 'not in orbit'
     default:
-      return null
+      return strangePrecisionText(p)
   }
 }

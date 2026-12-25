@@ -10,6 +10,7 @@ import {
   startRows,
   liftoffNumbers,
   needWhy,
+  dvText,
   stackBudget,
   stackWords,
   STEP_LABELS,
@@ -221,22 +222,22 @@ function MissionPanel({ level, site, plan, config }: StepPanelProps) {
         </span>
         <span className="text-muted">Gravity</span>
         <span className="text-right tabular-nums">
-          {w.g.toFixed(2)} m/s² ({(w.g / G0).toFixed(2)} g)
+          {w.g < 0.01 ? `${(w.g * 1000).toFixed(3)} mm/s² (${(w.g / G0).toExponential(1)} g)` : `${w.g.toFixed(2)} m/s² (${(w.g / G0).toFixed(2)} g)`}
         </span>
         <span className="text-muted">Air at the pad</span>
         <span className="text-right tabular-nums">{w.air ? `${(w.air.p0 / 1000).toFixed(1)} kPa · ${w.air.rho0.toFixed(2)} kg/m³` : 'none (vacuum)'}</span>
         <span className="text-muted">Spin</span>
-        <span className="text-right tabular-nums">{Number.isFinite(w.dayH) ? `pad ${Math.round(w.spinMs)} m/s ${BODIES[level.body ?? 'earth'].rotationRate < 0 ? 'west' : 'east'} · day ${w.dayH.toFixed(1)} h` : 'none'}</span>
+        <span className="text-right tabular-nums">{Number.isFinite(w.dayH) ? `pad ${w.spinMs < 1 ? `${(w.spinMs * 100).toFixed(1)} cm/s` : `${Math.round(w.spinMs)} m/s`} ${BODIES[level.body ?? 'earth'].rotationRate < 0 ? 'west' : 'east'} · day ${w.dayH.toFixed(1)} h` : 'none'}</span>
         <span className="text-muted">Weight</span>
-        <span className="text-right tabular-nums">{Math.round((lift.mass * lift.g) / 1000).toLocaleString('en-US')} kN</span>
+        <span className="text-right tabular-nums">{lift.mass * lift.g < 1000 ? `${(lift.mass * lift.g).toFixed(1)} N` : `${Math.round((lift.mass * lift.g) / 1000).toLocaleString('en-US')} kN`}</span>
         <span className="col-span-2 text-right text-2xs tabular-nums text-muted">
-          W = m g = {fmtTonnes(lift.mass)} × {lift.g.toFixed(2)} m/s² (gravity less spin)
+          W = m g = {fmtTonnes(lift.mass)} × {lift.g < 0.01 ? `${(lift.g * 1000).toFixed(3)} mm/s²` : `${lift.g.toFixed(2)} m/s²`} (gravity less spin)
         </span>
       </div>
       )}
       <div className="flex flex-col gap-0.5">
         <span className="text-xs">
-          Needs <span className="font-semibold tabular-nums">{fmtKms(need.total)} km/s</span> of Δv
+          Needs <span className="font-semibold tabular-nums">{dvText(need.total)}</span> of Δv
         </span>
         <span className="text-2xs leading-snug text-muted">{needWhy(need)}</span>
       </div>

@@ -3,6 +3,7 @@ import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { view } from '@/scene/launch/view'
+import { heightsDrawnTrue } from '@/scene/launch/zoomStops'
 import { ALTITUDE_EXAGGERATION, useFlight, ZOOM_MAX, ZOOM_STOPS } from '@/store/flight'
 
 /** Stop buttons are w-10: their centres sit 20 px in from each end of the rail. */
@@ -13,6 +14,8 @@ export function ZoomCard() {
   const exaggerate = useFlight((s) => s.exaggerate)
   const setZoom = useFlight((s) => s.setZoom)
   const toggle = useFlight((s) => s.toggleExaggerate)
+  // Act XI · Pebble: heights are drawn true about a tiny world, whatever the toggle says.
+  const trueHeights = useFlight((s) => (s.session ? heightsDrawnTrue(s.session.sim.state.body) : false))
   const active = Math.round(zoom)
   const fill = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
@@ -53,7 +56,7 @@ export function ZoomCard() {
                 exaggerate ? 'border-line bg-white text-ink' : 'border-transparent bg-fill text-muted',
               )}
             >
-              Altitude ×{exaggerate ? ALTITUDE_EXAGGERATION : 1}
+              Altitude ×{exaggerate && !trueHeights ? ALTITUDE_EXAGGERATION : 1}
             </button>
           </TooltipTrigger>
           <TooltipContent>
