@@ -14,9 +14,11 @@
 import { DEG, R_EARTH } from '@/sim/constants'
 import type { OrbitElements } from '@/sim/orbit'
 import type { LevelGoal, Precision, PrecisionMetric } from './levels'
+import { LANDER_FAIL_TEXT, type LanderFailReason } from './landerText'
 import { isVoyageGoal } from './voyage'
 import { isRealOrbitGoal } from './realOrbits'
 import { isHeavyGoal } from './heavy'
+import { isLanderGoal } from './lander'
 
 /** Periapsis below this after the final burn fails an orbit flight (spec). */
 export const ORBIT_MIN_PE = 120_000
@@ -104,6 +106,8 @@ export function checkGoal(el: OrbitElements, goal: LevelGoal, ctx: GoalContext):
   if (isVoyageGoal(goal)) return { met: false }
   // Act VIII and 10.1 are checked by their own flights (realOrbits.ts, heavy.ts, through the session).
   if (isRealOrbitGoal(goal) || isHeavyGoal(goal)) return { met: false }
+  // A lander is checked by its flight computer (lander.ts, through the session).
+  if (isLanderGoal(goal)) return { met: false }
   if (goal.type === 'groundtrack') {
     const pass = ctx.passMiss !== undefined && ctx.passMiss !== null && ctx.passMiss <= goal.missKm * 1000
     return { pass, met: pass && ctx.passDone === true }
@@ -222,6 +226,7 @@ export type FailReason =
   | 'lifetime'
   | 'no-liftoff'
   | 'fell-back'
+  | LanderFailReason
 
 export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   impact: { title: 'Vehicle lost on impact', text: 'The vehicle hit the ground.' },
@@ -361,6 +366,7 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'Losses over the limit',
     text: 'Gravity, drag and steering losses passed the level limit. Climb out of the thick air sooner, and turn with the velocity, not across it.',
   },
+  ...LANDER_FAIL_TEXT,
 }
 
 /** The final numbers a precision bonus can read. */
@@ -396,6 +402,8 @@ export interface PrecisionInput {
   real?: { ssoIncErrorDeg: number | null; ssoStar3: number | null; argpDriftDegYr: number | null; otherPhaseYears: number | null; ceilingErrorKm: number | null } | null
   /** 10.1: Stage 2 propellant short of 2 t at the end, kg (null: not 10.1). */
   heavy?: { s2ShortKg: number } | null
+  /** Lander read-outs (Act VII; null: not a lander level): battery used by touchdown, % (null: not down, or no battery); propellant burned, kg (null: not down / not holding). */
+  lander?: { batteryPct: number | null; propellantKg: number | null } | null
 }
 
 export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
@@ -456,6 +464,10 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
       return x.real?.[metric] ?? Infinity
     case 's2ShortKg':
       return x.heavy ? x.heavy.s2ShortKg : Infinity
+    case 'batteryPct':
+      return x.lander?.batteryPct ?? Infinity
+    case 'propellantKg':
+      return x.lander?.propellantKg ?? Infinity
   }
 }
 

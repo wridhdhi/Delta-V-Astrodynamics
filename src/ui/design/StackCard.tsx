@@ -19,6 +19,7 @@ import { DOCK, RCS } from '@/sim/rcs'
 import { VoyageStack } from './VoyageStack'
 import { HeavyBoosterRow } from './HeavyPlanner'
 import { KiteStack } from './RealOrbitPlanner'
+import { LanderStack } from './LanderDesign'
 
 const BOOSTER_STEPS = [0, 2, 4] as const
 
@@ -29,6 +30,7 @@ export function StackCard() {
   const idx = BOOSTER_STEPS.indexOf(config.boosterCount)
   const levelId = useApp((s) => s.levelId)
 
+  if (d.lander) return <LanderStack />
   if (d.voyage) return <VoyageStack />
   if (getLevel(levelId).realOrbit?.kind === 'decay') return <KiteStack />
   if (d.satelliteOnly) return <SatelliteStack />

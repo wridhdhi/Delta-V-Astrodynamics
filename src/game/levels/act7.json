@@ -1,0 +1,96 @@
+{
+  "act": "VII",
+  "title": "Touchdown",
+  "chapter": "9",
+  "levels": [
+    {
+      "id": "7.1",
+      "name": "Moon: Powered Descent",
+      "brief": "From a 15 km perilune to the surface on a deep-throttle engine.",
+      "text": "Heron coasts on a 15 × 100 km lunar orbit toward its landing site on the equator. Powered descent initiation (PDI) lights the descent engine at a ground range you pick. The flight computer then brakes on explicit guidance to a low gate 120 m above the site, and descends at a rate set by the radar altitude. The Moon has no air, so the engine must take off all 1.69 km/s. On g = 1.62 m/s² it hovers at m·g/T, about a quarter of full thrust near the end. Touch down under 2 m/s down, 1 m/s sideways, 8° tilt. Light too late and full thrust cannot stop it. Light too early and the long burn fights gravity until the tanks run dry.",
+      "goal": { "type": "touchdown", "body": "moon", "siteKm": 1 },
+      "lander": {
+        "kind": "heron",
+        "body": "moon",
+        "descentFill": 0.81,
+        "ascentFill": 1,
+        "start": { "type": "orbit", "periKm": 15, "apoKm": 100, "periLeadKm": 470, "startNuDeg": -60 },
+        "choice": { "key": "pdiKm", "min": 250, "max": 900, "step": 10, "default": 600 }
+      },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": ["descent-engine", "touchdown"],
+      "secondStar": { "metric": "propellantKg", "max": 6450, "label": "Descent propellant under 6,450 kg" },
+      "precision": { "metric": "propellantKg", "max": 6300, "label": "Descent propellant under 6,300 kg" }
+    },
+    {
+      "id": "7.2",
+      "name": "Mars: Seven Minutes",
+      "brief": "Aeroshell, supersonic parachute, heat shield off, powered landing.",
+      "text": "Kite meets the top of the Martian air at 125 km and 5.8 km/s, 12° below the horizon, in a 70° sphere-cone aeroshell. The heat shield takes the entry. Below Mach 2 the computer opens a 13 m disk-gap-band parachute, and 20 s later drops the shield and opens the legs. The air at the ground is ρ₀ = 0.020 kg/m³, about 1/60 of Earth’s, and its scale height is H = 11.1 km. You pick the radar height at which the lander drops out of the backshell and lights its engine. At 0 it stays on the parachute all the way down.",
+      "goal": { "type": "touchdown", "body": "mars" },
+      "lander": {
+        "kind": "kite",
+        "body": "mars",
+        "descentFill": 0.24,
+        "ascentFill": 0,
+        "start": { "type": "entry", "altitudeKm": 125, "speedMs": 5800, "gammaDeg": -12 },
+        "choice": { "key": "sepM", "min": 0, "max": 3000, "step": 50, "default": 0 },
+        "chuteMach": 2,
+        "chuteQ": 800,
+        "shieldAfterS": 20
+      },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": ["parachute", "shield-sep", "backshell-sep", "descent-engine", "touchdown"],
+      "secondStar": { "metric": "propellantKg", "max": 45, "label": "Landing propellant under 45 kg" },
+      "precision": { "metric": "propellantKg", "max": 32, "label": "Landing propellant under 32 kg" }
+    },
+    {
+      "id": "7.3",
+      "name": "Titan: Long Float",
+      "brief": "Thick air, low gravity: a parachute is enough, if the battery lasts.",
+      "text": "Lantern enters Titan’s air at 600 km and 6 km/s, 40° below the horizon. Titan’s air is thick: ρ₀ = 5.4 kg/m³ at the ground, four times Earth’s, with g = 1.35 m/s². Below Mach 1.5 an 8.3 m main canopy opens and pulls off the back cover. The heat shield drops 30 s later. After 15 minutes the main is cut away for a descent canopy whose size you pick. The probe has no engine, and its battery lasts 180 minutes from entry. Touch down under 6 m/s.",
+      "goal": { "type": "touchdown", "body": "titan" },
+      "lander": {
+        "kind": "lantern",
+        "body": "titan",
+        "descentFill": 0,
+        "ascentFill": 0,
+        "start": { "type": "entry", "altitudeKm": 600, "speedMs": 6000, "gammaDeg": -40 },
+        "choice": { "key": "chuteM", "min": 1.5, "max": 8.3, "step": 0.1, "default": 8.3 },
+        "chuteMach": 1.5,
+        "chuteQ": 400,
+        "shieldAfterS": 30,
+        "swapAfterS": 900,
+        "batteryMin": 180
+      },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": ["parachute", "shield-sep", "parachute", "touchdown"],
+      "secondStar": { "metric": "batteryPct", "max": 90, "label": "Down on under 90% of the battery" },
+      "precision": { "metric": "touchdownMs", "max": 5, "label": "Touchdown under 5.0 m/s" }
+    },
+    {
+      "id": "7.4",
+      "name": "Ride Home",
+      "brief": "Lunar ascent and rendezvous with the orbiter.",
+      "text": "Heron’s ascent stage stands on its descent stage at the landing site. The orbiter Albatross circles at 100 km and passes overhead about every two hours. The ascent engine gives a fixed 16 kN: it cannot throttle, only start and stop. The computer rises vertically, pitches over and inserts into a 15 × 100 km orbit. Ten minutes later it burns onto a 40-minute Lambert intercept, corrects once, and brakes on arrival. You pick the liftoff time. Too early or too late and the intercept costs more Δv than the tanks hold.",
+      "goal": { "type": "ascent", "body": "moon", "rangeM": 200, "speedMs": 0.5, "withinMin": 120 },
+      "lander": {
+        "kind": "heron",
+        "body": "moon",
+        "descentFill": 0,
+        "ascentFill": 1,
+        "start": { "type": "surface" },
+        "choice": { "key": "liftoffS", "min": 0, "max": 3600, "step": 30, "default": 0 },
+        "target": { "name": "Albatross", "altitudeKm": 100, "leadDeg": -61 }
+      },
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": false, "circularize": false },
+      "breakpoints": ["liftoff", "insertion"],
+      "secondStar": { "metric": "rangeM", "max": 200, "label": "Holding within 200 m of Albatross" },
+      "precision": { "metric": "propellantKg", "max": 2150, "label": "Ascent propellant under 2,150 kg" }
+    }
+  ]
+}

@@ -112,7 +112,10 @@ function EngineRow({ engine }: { engine: EngineSpec }) {
   // A satellite on station flies none of the launcher's engines.
   // Act VI: the departure stage's engine and the probe's ion engine.
   const voyage = Boolean(flown.departure) || flown.sat?.engineId === 'ion'
-  const inUse = voyage
+  // Act VII: a lander flies its own engines (listed on its Stack), none of these.
+  const inUse = flown.lander
+    ? false
+    : voyage
     ? engine.id === flown.departure?.engineId || engine.id === flown.sat?.engineId
     : flown.sat || flown.retro
     ? false

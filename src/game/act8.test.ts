@@ -99,7 +99,7 @@ describe('Act VIII · 8.3 Decay', () => {
     expect(sail.years).toBeLessThan(12.5)
     expect(Math.abs(bare.ceiling / 1000 - 633)).toBeLessThan(15)
     expect(Math.abs(sail.ceiling / 1000 - 812)).toBeLessThan(15)
-    expect(levelConfig(sailCfg, getLevel('8.3')).payloadId).toBe('kite')
+    expect(levelConfig(sailCfg, getLevel('8.3')).payloadId).toBe('kite7')
     expect(levelConfig(sailCfg, getLevel('8.3')).sail).toBe(true)
     expect(levelConfig(sailCfg, getLevel('8.1')).sail).toBeUndefined()
     expect(levelNeed(getLevel('8.3')).total).toBe(0)

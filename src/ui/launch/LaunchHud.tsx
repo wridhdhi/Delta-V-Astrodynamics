@@ -22,7 +22,7 @@ export function LaunchHud() {
   if (!hud) return null
   return (
     <>
-      {!hud.voyage && <SceneLabels hud={hud} />}
+      {!hud.voyage && !hud.lander && <SceneLabels hud={hud} />}
       {/* Three combined panels (left, right, bottom), their sections split by hairlines. Keep HUD_FRAME in step. */}
       <div className="hud-card absolute left-3 top-16 flex w-80 flex-col divide-y divide-line">
         <MissionCard hud={hud} />

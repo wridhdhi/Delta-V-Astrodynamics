@@ -152,7 +152,7 @@ export function validateRealOrbit(l: LevelLike, fail: (why: string) => never): v
 /** What flies on an Act VIII level: the payload (Kite-7 on 8.3) and the sail only where the level offers it. */
 export function realOrbitConfig(out: VehicleConfig, level: { realOrbit?: RealOrbitSpec; hardware?: string[] }, chosen: VehicleConfig): VehicleConfig {
   if (level.realOrbit?.kind === 'decay') {
-    out.payloadId = 'kite'
+    out.payloadId = 'kite7'
     if (level.hardware?.includes('sail') && chosen.sail) out.sail = true
     else delete out.sail
   } else delete out.sail
@@ -367,7 +367,7 @@ export function decayNumbers(level: LevelLike, sail: boolean): DecayNumbers | nu
   const key = `${level.id}:${sail}`
   const hit = DECAY_CACHE.get(key)
   if (hit) return hit
-  const mass = PAYLOADS.kite.mass + (sail ? DRAG_SAIL.mass : 0)
+  const mass = PAYLOADS.kite7.mass + (sail ? DRAG_SAIL.mass : 0)
   const area = d.areaM2 + (sail ? DRAG_SAIL.area : 0)
   const B = ballisticCoefficient(mass, area, CD_SATELLITE)
   const alt = level.start.altitudeKm * 1000

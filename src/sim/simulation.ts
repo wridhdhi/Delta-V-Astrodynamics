@@ -39,6 +39,19 @@ import {
   type ChuteState,
 } from './capsule'
 import { BOOSTER, BOOSTER_CDA, type BoosterBurn } from './booster'
+import {
+  canopyFull,
+  createLanderState,
+  FLOAT_FLOOR,
+  FLOAT_STEP,
+  FLOAT_WARP,
+  LANDER_MIN_THROTTLE,
+  LANDERS,
+  landerDrag,
+  landerHeatFlux,
+  shellMass,
+  type LanderState,
+} from './lander'
 import { ENTRY_INTERFACE } from './entry'
 import {
   DEG,
@@ -176,6 +189,12 @@ export type SimEventType =
   /** A departure stage (liquid, in the kick slot) starts and ends a burn; it can relight. */
   | 'departure-ignition'
   | 'departure-cutoff'
+  /** Act VII landers: a canopy opens, the heat shield drops, the lander falls free of its backshell (or the back cover goes), the descent engine first lights, the ascent stage is in orbit. */
+  | 'parachute'
+  | 'shield-sep'
+  | 'backshell-sep'
+  | 'descent-engine'
+  | 'insertion'
 
 export interface SimEvent {
   type: SimEventType
@@ -328,6 +347,8 @@ export interface SimState {
   target?: TargetState
   /** Act V: translation RCS command, body x, y (the axis), z, each −1..1 (a pulse duty cycle). Absent: off. */
   translate?: Vec3
+  /** Act VII: a lander or entry probe on its own (sim/lander.ts). Absent on every other level. */
+  lander?: LanderState
 }
 
 /** The target of a rendezvous (Act V): a passive vehicle on its own orbit, inertial m and m/s. */
@@ -464,6 +485,10 @@ const RETRO_SEP_DELAY = 3
 /** The air turns the capsule to its trim attitude within ~2 s once q passes this, Pa. */
 const TRIM_FULL_Q = 300
 const TRIM_TAU = 2
+/** Act VII: warp while a lander stands on the surface waiting for its launch window (stepped). */
+const LANDER_SURFACE_WARP = 100
+/** Act VII: the air turns a craft in its shell (or under a canopy) into the airflow this fast once q is up, rad/s. */
+const AIR_TURN_RATE = 90 * DEG
 /** Rails coasting stays this far above the top of the air, m. */
 const RAILS_AIR_MARGIN = 1_000
 
@@ -540,6 +565,10 @@ export class Simulation {
   private liftOn = true
   /** Stage 1 alone on its way home, held over a step. */
   private boosterOn = false
+  /** Act VII: a lander flying on its own, held over a step; coarse steps under a canopy. */
+  private landerOn = false
+  private readonly floatRk = new RK4(6)
+  private readonly fy = new Float64Array(6)
   /** Translation RCS this step: body-frame force, N, its size, and the hydrazine it burns, kg/s. */
   private readonly rcsF = vec3()
   private rcsMag = 0
@@ -746,6 +775,311 @@ export class Simulation {
     return true
   }
 
+  // -------------------------------------------------------------------------
+  // Act VII: landers and entry probes (sim/lander.ts)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Begin a lander level in flight: in orbit or on the way into the air,
+   * with only the craft itself (its descent stage in the kick slot, its
+   * ascent stage on the satellite slot). In a shell it starts trimmed into
+   * the airflow; otherwise nose along the velocity.
+   */
+  startLander(r: Readonly<Vec3>, v: Readonly<Vec3>) {
+    const kind = this.spec.config.lander?.kind
+    if (!kind) return
+    this.startInOrbit(r, v, this.spec.kick ? 'kick' : 'none')
+    const s = this.state
+    s.lander = createLanderState(kind, LANDERS[kind].canopies.map((c, i) => (i === LANDERS[kind].canopies.length - 1 && this.spec.config.lander?.chuteM ? this.spec.config.lander.chuteM : c.diameter)))
+    if (s.lander.shield) {
+      const vr = this.relativeVelocity(vec3())
+      s.q = turnAxisToward(s.q, normalize3([-vr[0], -vr[1], -vr[2]]), Math.PI)
+    }
+    this.mp = this.massProps()
+    s.cg = this.mp.cg
+  }
+
+  /**
+   * Begin a lander level on the surface (the ascent stage on its own, the
+   * descent stage left below as its launch platform): standing at the pad
+   * latitude, turning with the body, until the engine lifts it.
+   */
+  startLanderOnSurface() {
+    const kind = this.spec.config.lander?.kind
+    if (!kind) return
+    const s = this.state
+    for (const id of ['boosters', 's1', 's2', 'kick'] as const) s.stages[id].attached = false
+    s.fairingAttached = false
+    s.throttle = 1
+    s.lander = createLanderState(kind, [])
+    this.holdOnPad()
+    this.mp = this.massProps()
+    s.cg = this.mp.cg
+  }
+
+  /** A lander or entry probe is flying (Act VII). */
+  landerMode(): boolean {
+    return this.state.lander !== undefined
+  }
+
+  /** Lander: the axis the flight computer turns toward (inertial unit vector), or null to fly the attitude targets. */
+  setLanderAim(d: Readonly<Vec3> | null) {
+    const l = this.state.lander
+    if (!l) return
+    if (!d) {
+      l.aim = null
+      return
+    }
+    const n = len3(d)
+    l.aim = n > 1e-9 ? [d[0] / n, d[1] / n, d[2] / n] : null
+  }
+
+  /** Lander: coarse steps under a canopy stop this high above the ground (the guidance's next action is below it), m. */
+  setLanderFloatFloor(h: number) {
+    if (this.state.lander) this.landerFloor = Math.max(FLOAT_FLOOR, h)
+  }
+
+  private landerFloor = FLOAT_FLOOR
+
+  /**
+   * Open the next canopy (in the air only). Opened outside its Mach / q
+   * window it tears at once. A later canopy cuts the one before it away; the
+   * first may pull the backshell off with it (Titan's back cover).
+   */
+  deployCanopy(): number | null {
+    const s = this.state
+    const l = s.lander
+    if (!l || l.landed || s.crashed || !this.env.atmosphere || this.altitude >= this.airTop) return null
+    const i = l.canopies.findIndex((c) => c.phase === 'stowed')
+    if (i < 0) return null
+    const spec = LANDERS[l.kind].canopies[i]!
+    // A canopy rides on the backshell: once that is gone, so are the canopies still in it.
+    if (i === 0 && !l.backshell && !spec.releasesBackshell) return null
+    for (let j = 0; j < i; j++) if (l.canopies[j]!.phase === 'open') l.canopies[j]!.phase = 'cut'
+    l.canopies[i] = { phase: 'open', t0: s.t }
+    if (spec.releasesBackshell && l.backshell) this.dropBackshell(false)
+    this.emit('parachute', { mach: l.mach })
+    if (l.mach > spec.machMax || l.q > spec.qMax) this.tearCanopy(i)
+    return i
+  }
+
+  private tearCanopy(i: number) {
+    const l = this.state.lander!
+    l.canopies[i]!.phase = 'torn'
+    this.emit('chute-torn', { mach: l.mach })
+  }
+
+  /** Drop the heat shield (under a canopy, or whenever the pilot asks): it falls away below. */
+  jettisonShield(): boolean {
+    const s = this.state
+    const l = s.lander
+    const a = l ? LANDERS[l.kind].aeroshell : null
+    if (!l || !a || !l.shield || l.landed || s.crashed) return false
+    l.shield = false
+    l.shieldT = s.t
+    const area = (Math.PI * a.diameter * a.diameter) / 4
+    this.spawnDebris('kick', 0, a.shieldMass, 0, 1.2 * area, this.axis(), -2, [0.2, 0.05, 0.3])
+    this.emit('shield-sep')
+    // Out of the shell's front the legs can open (Kite).
+    if (l.kind === 'kite') l.legs = true
+    return true
+  }
+
+  /**
+   * The lander falls free of its backshell, which flies on under its canopy
+   * (Mars); or the back cover goes with the first canopy (Titan).
+   */
+  separateBackshell(): boolean {
+    const l = this.state.lander
+    if (!l || !l.backshell || l.shield || l.landed || this.state.crashed) return false
+    this.dropBackshell(true)
+    return true
+  }
+
+  private dropBackshell(withCanopies: boolean) {
+    const s = this.state
+    const l = s.lander!
+    const a = LANDERS[l.kind].aeroshell!
+    l.backshell = false
+    l.backshellT = s.t
+    let cdA = a.backshellCd * ((Math.PI * a.diameter * a.diameter) / 4)
+    if (withCanopies) {
+      // The canopy stays with the backshell (and slows it): the lander drops away from both.
+      l.canopies.forEach((c, i) => {
+        if (c.phase === 'open') {
+          cdA += (LANDERS[l.kind].canopies[i]!.cd * Math.PI * (l.canopyD[i] ?? 0) ** 2) / 4
+          c.phase = 'cut'
+        }
+      })
+    }
+    this.spawnDebris('fairing', 1, a.backshellMass, 0, cdA, this.axis(), withCanopies ? 1 : 3, [0.05, 0.02, 0.04])
+    this.emit('backshell-sep')
+  }
+
+  /**
+   * Space on a lander: the canopies, the heat shield and the backshell in
+   * their order, then the lander's own engine.
+   */
+  private landerStage(): string {
+    const s = this.state
+    const l = s.lander!
+    if (l.landed) return 'none'
+    if (LANDERS[l.kind].aeroshell) {
+      const i = l.canopies.findIndex((c) => c.phase === 'stowed')
+      if (i === 0) return this.deployCanopy() !== null ? 'parachute' : 'none'
+      if (l.shield) return this.jettisonShield() ? 'shield' : 'none'
+      if (i > 0) return this.deployCanopy() !== null ? 'parachute' : 'none'
+      if (l.backshell) return this.separateBackshell() ? 'backshell' : 'none'
+    }
+    const k = s.stages.kick
+    if (k.attached) return !k.ignited && k.fuel > 0 && this.ignite() ? 'ignite' : 'none'
+    const sat = s.stages.sat
+    if (sat.attached && !sat.ignited && sat.fuel > 0) return this.ignite() ? 'ignite' : 'none'
+    return 'none'
+  }
+
+  /** Highest warp for a lander: on the surface waiting, floating under a canopy, in the air, on rails in orbit. */
+  private landerMaxWarp(): number {
+    const s = this.state
+    if (s.lander!.landed || s.crashed) return MAX_WARP_VACUUM
+    // Standing on the surface for the launch window: nothing moves but the clock.
+    if (s.landed) return LANDER_SURFACE_WARP
+    if (this.landerFloating()) return FLOAT_WARP
+    if (this.altitude < this.airTop) return MAX_WARP_VACUUM
+    return this.canCoastOnRails() ? MAX_WARP_COAST : MAX_WARP_VACUUM
+  }
+
+  /**
+   * Hanging steady under a full canopy, engines off, well above the floor:
+   * slow, smooth motion that coarse steps carry exactly enough.
+   */
+  landerFloating(): boolean {
+    const s = this.state
+    const l = s.lander
+    if (!l || l.landed || s.landed || s.crashed || s.aborted || !this.env.atmosphere) return false
+    if (this.altitude >= this.airTop || this.altitude <= this.landerFloor) return false
+    if (STAGE_IDS.some((id) => this.isBurning(id)) || l.mach > 0.9 || l.shield) return false
+    return canopyFull(l, s.t)
+  }
+
+  /**
+   * Float under the canopy for dt seconds: point-mass RK4 (gravity and the
+   * same drag as stepped flight) in steps of at most FLOAT_STEP s, stopping
+   * at the floor. Debris falls on with it.
+   */
+  private floatOnRails(dt: number): boolean {
+    const s = this.state
+    const y = this.fy
+    let left = dt
+    for (let guard = 0; left > 1e-9 && guard < 100_000; guard++) {
+      const h = Math.min(FLOAT_STEP, left)
+      this.floatMass = this.mass()
+      y[0] = s.r[0]; y[1] = s.r[1]; y[2] = s.r[2]; y[3] = s.v[0]; y[4] = s.v[1]; y[5] = s.v[2]
+      this.floatRk.step(this.floatDeriv, s.t, y, h)
+      s.r = [y[0]!, y[1]!, y[2]!]
+      s.v = [y[3]!, y[4]!, y[5]!]
+      s.t += h
+      left -= h
+      this.stepDebris(h)
+      this.stepTarget(h)
+      if (this.altitude <= this.landerFloor || len3(s.r) < this.radius) break
+    }
+    this.landerAfterStep(0)
+    this.measureAttitude()
+    return true
+  }
+
+  private floatMass = 1
+
+  private readonly floatDeriv = (t: number, y: Float64Array, out: Float64Array): void => {
+    const x = y[0]!, yy = y[1]!, z = y[2]!, vx = y[3]!, vy = y[4]!, vz = y[5]!
+    const r = Math.hypot(x, yy, z)
+    const g = this.env.mu / (r * r)
+    const w = this.env.rotationRate
+    const vr = this.a2
+    vr[0] = vx + w * yy
+    vr[1] = vy - w * x
+    vr[2] = vz
+    const F = this.a3
+    landerDrag(this.air, r - this.radius, vr, this.state.lander!, t, F)
+    out[0] = vx; out[1] = vy; out[2] = vz
+    out[3] = (-g * x) / r + F[0] / this.floatMass
+    out[4] = (-g * yy) / r + F[1] / this.floatMass
+    out[5] = (-g * z) / r + F[2] / this.floatMass
+  }
+
+  /**
+   * After the step: the attitude (the air turns a craft in its shell or
+   * under a canopy into the airflow; otherwise the flight computer turns it
+   * at its slew rate), then the read-outs from the same force model (Mach,
+   * q, sensed g, heating) and canopies torn outside their windows.
+   */
+  private landerAfterStep(dt: number) {
+    const s = this.state
+    const l = s.lander!
+    const spec = LANDERS[l.kind]
+    const alt = this.altitude
+    const vr = this.relativeVelocity(this.t1)
+    const F = this.aeroF
+    const a = this.env.atmosphere ? landerDrag(this.air, alt, vr, l, s.t, F) : { rho: 0, speed: len3(vr), q: 0, mach: 0 }
+    if (!this.env.atmosphere) F[0] = F[1] = F[2] = 0
+    if (!s.landed) {
+      const hanging = a.q > 0.05 && a.speed > 1 && (l.shield || l.backshell || l.canopies.some((c) => c.phase === 'open'))
+      if (hanging) {
+        // Shield first, or hanging below the canopy: the axis (the engine end down) against the airflow.
+        const d = normalize3([-vr[0], -vr[1], -vr[2]], this.h3)
+        s.q = dt > 0 ? turnAxisToward(s.q, d, Math.max(spec.slewRate, AIR_TURN_RATE * Math.min(1, a.q / 20)) * dt) : turnAxisToward(s.q, d, Math.PI)
+      } else if (l.aim) {
+        s.q = turnAxisToward(s.q, l.aim, spec.slewRate * dt)
+      } else if (s.sas || s.guided) {
+        const att = s.attitude
+        s.q = turnAxisToward(s.q, this.directionFor(att.pitchTarget, att.yawTarget, this.t2), spec.slewRate * dt)
+      }
+      s.w = vec3()
+    }
+    const T = this.thrust()
+    const ax = this.axis(this.t2)
+    const m = this.mass()
+    l.g = s.landed ? 0 : Math.hypot(F[0] + T * ax[0], F[1] + T * ax[1], F[2] + T * ax[2]) / m / G0
+    if (l.g > l.peakG) l.peakG = l.g
+    l.mach = a.mach
+    l.q = a.q
+    l.heatFlux = landerHeatFlux(l, s.body, a.rho, a.speed)
+    l.heatLoad += l.heatFlux * dt
+    if (l.heatFlux > l.peakHeatFlux) l.peakHeatFlux = l.heatFlux
+    spec.canopies.forEach((c, i) => {
+      if (l.canopies[i]!.phase === 'open' && (a.mach > c.machMax || a.q > c.qMax)) this.tearCanopy(i)
+    })
+  }
+
+  /**
+   * The lander meets the ground. On its legs, upright and slow enough it
+   * stands (true); otherwise false (the caller destroys it). The contact
+   * speeds and tilt are kept either way.
+   */
+  private landerTouchdown(): boolean {
+    const s = this.state
+    const l = s.lander!
+    const vr = this.relativeVelocity(vec3())
+    const up = normalize3(s.r)
+    const vz = dot3(vr, up)
+    const vh = len3(reject3(vr, up))
+    const tilt = angle3(this.axis(), up)
+    l.touchdown = { vertical: Math.max(0, -vz), horizontal: vh, tiltDeg: tilt / DEG }
+    const lim = LANDERS[l.kind].touchdown
+    if (!l.legs || -vz > lim.vertical || vh > lim.horizontal || tilt > lim.tilt) return false
+    s.r = [up[0] * this.radius, up[1] * this.radius, up[2] * this.radius]
+    l.landed = true
+    l.aim = null
+    l.g = 0
+    s.throttle = 0
+    const w = this.env.rotationRate
+    s.v = [-w * s.r[1], w * s.r[0], 0]
+    s.w = vec3()
+    this.emit('touchdown', { impactSpeed: -vz })
+    return true
+  }
+
   /** Act V: put a second vehicle (the target) on its own orbit. It coasts by Kepler's equation alongside the flight. */
   startTarget(r: Readonly<Vec3>, v: Readonly<Vec3>) {
     this.state.target = { r: [r[0], r[1], r[2]], v: [v[0], v[1], v[2]] }
@@ -930,6 +1264,8 @@ export class Simulation {
       const spec = this.stageSpec(id)
       if (spec && st.attached) m += spec.dryMass + st.fuel
     }
+    // A lander still in its aeroshell carries the heat shield and the backshell (with its canopies).
+    if (s.lander) m += shellMass(s.lander)
     return m
   }
 
@@ -984,6 +1320,7 @@ export class Simulation {
 
   /** Highest time warp allowed here: low in the air, higher in vacuum, highest coasting on a fixed orbit. */
   maxWarp(): number {
+    if (this.landerMode()) return this.landerMaxWarp()
     // A capsule is one blunt body flying trimmed: no slender-rocket dynamics to resolve in the air.
     // So is the booster coming home, held tail first by its grid fins.
     if (this.altitude < this.airTop) return this.capsuleMode() || this.boosterMode() ? MAX_WARP_VACUUM : MAX_WARP_ATMOSPHERE
@@ -1047,6 +1384,7 @@ export class Simulation {
   canCoastOnRails(): boolean {
     const s = this.state
     if (s.landed || s.crashed || s.aborted || s.ullage) return false
+    if (s.lander?.landed) return false
     if (STAGE_IDS.some((id) => this.isBurning(id))) return false
     if (this.translating()) return false
     // The rails know only the central body's pull: a perturbation that matters keeps the sim stepped
@@ -1071,6 +1409,8 @@ export class Simulation {
    * nothing when it may not (see canCoastOnRails).
    */
   coastOnRails(dt: number): boolean {
+    // Act VII: a craft hanging steady under a full canopy moves by coarse steps.
+    if (dt > 0 && this.landerFloating()) return this.floatOnRails(dt)
     if (this.patched && dt > 0 && this.canBurnOnRails()) return this.burnOnRails(dt)
     if (!(dt > 0) || !this.canCoastOnRails()) return false
     if (this.patched) return this.coastPatched(dt)
@@ -1451,6 +1791,8 @@ export class Simulation {
     const last = lit[lit.length - 1]
     // A departure stage's burns are marked as they start and stop (trackBurnEdges): it relights.
     if (last === 'kick' && this.departure) return true
+    // A lander's descent engine is marked as it first burns ('descent-engine', trackBurnEdges).
+    if (last === 'kick' && s.lander) return true
     if (last) this.emit(last === 'kick' ? (this.hasRetro ? 'retro-fire' : 'kick-ignition') : 'ignition', { stage: last })
     return lit.length > 0
   }
@@ -1463,6 +1805,8 @@ export class Simulation {
   stage(): string {
     const s = this.state
     if (s.crashed || s.aborted) return 'none'
+    // Act VII: canopies, shield and backshell in order, then the lander's own engine.
+    if (s.lander) return this.landerStage()
     // The booster coming home: Space lights the landing burn, or cuts the burn under way.
     if (this.boosterMode()) {
       if (s.booster.landed) return 'none'
@@ -1559,6 +1903,8 @@ export class Simulation {
     if (s.payloadDeployed || s.landed || s.crashed) return false
     // The booster flying home left the payload with Stage 2.
     if (s.booster.active) return false
+    // A lander is the payload: it stays whole (its stages come off with Space).
+    if (s.lander) return false
     // The capsule keeps its crew aboard: it comes home whole.
     if (this.spec.config.payloadId === 'capsule') return false
     // A satellite already on its own has nothing under it to leave.
@@ -1631,6 +1977,11 @@ export class Simulation {
 
   setThrottle(x: number) {
     const t = Math.min(1, Math.max(0, x))
+    // A lander: the descent engine throttles from 10% to full; the ascent engine is on or off.
+    if (this.state.lander && t > 0) {
+      this.state.throttle = this.state.stages.kick.attached ? Math.max(LANDER_MIN_THROTTLE, t) : 1
+      return
+    }
     // The booster's engines run between their floor and full, or not at all.
     this.state.throttle = this.state.booster.active && t > 0 ? Math.max(BOOSTER.minThrottle, t) : t
   }
@@ -1729,10 +2080,10 @@ export class Simulation {
 
   step(dt: number = DT, input: PilotInput = NO_INPUT): void {
     const s = this.state
-    if (s.crashed || s.capsule.splashed || s.booster.landed) {
+    if (s.crashed || s.capsule.splashed || s.booster.landed || s.lander?.landed) {
       s.t += dt
       // The wreck (or the capsule on the water, the booster on its legs) lies on the turning ground (an airborne breakup leaves nothing here to follow).
-      if (s.failure === 'impact' || s.capsule.splashed || s.booster.landed) {
+      if (s.failure === 'impact' || s.capsule.splashed || s.booster.landed || s.lander?.landed) {
         const w = this.env.rotationRate
         rotateZ3(s.r, w * dt, s.r)
         s.v = [-w * s.r[1], w * s.r[0], 0]
@@ -1750,6 +2101,8 @@ export class Simulation {
     const capsuleInAir = capsule && this.altitude < this.airTop
     const booster = this.boosterMode()
     this.boosterOn = booster
+    const lander = this.landerMode()
+    this.landerOn = lander
     if (capsule) this.updateCapsuleControls(dt, input, capsuleInAir)
     this.updateTargets(dt, input, capsuleInAir)
 
@@ -1791,13 +2144,14 @@ export class Simulation {
     s.t += dt
     if (capsule) this.capsuleAfterStep(dt)
     if (booster) this.boosterAfterStep(dt)
+    if (lander) this.landerAfterStep(dt)
     this.measureAttitude()
 
     // Ground contact after liftoff: destroyed (a capsule slow enough splashes down, a booster
     // upright and slow enough on its legs stands).
     if (!s.landed && len3(s.r) < this.radius) {
       if (capsule && len3(this.relativeVelocity(this.t1)) <= CAPSULE.crashSpeed) this.splashdown()
-      else if (!(booster && this.touchdown())) this.impact()
+      else if (!(booster && this.touchdown()) && !(lander && this.landerTouchdown())) this.impact()
       this.trackBurnEdges()
       this.stepDebris(dt)
       return
@@ -1805,7 +2159,7 @@ export class Simulation {
 
     // Aerodynamic loads: a body turned across the airflow at speed breaks up (a blunt capsule flies
     // trimmed at its angle of attack by design; the booster's grid fins hold it into the airflow).
-    const qa = capsule || booster ? 0 : this.qAlpha()
+    const qa = capsule || booster || lander ? 0 : this.qAlpha()
     if (!s.landed && qa > s.qAlphaMax) s.qAlphaMax = qa
     if (!s.landed && !s.payloadDeployed && qa > Q_ALPHA_LIMIT) this.breakup(qa)
 
@@ -1896,6 +2250,8 @@ export class Simulation {
     if (this.capsuleMode() && this.altitude < this.airTop) return
     // The booster turns at its flight computer's rate (after the step); thrust stays on the axis.
     if (this.boosterOn) return
+    // So does a lander (or the air turns it, in its shell or under a canopy).
+    if (this.landerOn) return
 
     const mp = this.mp
     const T = this.liquidThrust()
@@ -2233,6 +2589,16 @@ export class Simulation {
     const x = y[RX]!, yy = y[RX + 1]!, z = y[RX + 2]!
     const alt = Math.hypot(x, yy, z) - this.radius
     if (alt >= this.airTop) return
+    if (this.landerOn) {
+      // Act VII: drag along the air-relative velocity, from the shell, the canopies or the craft itself.
+      const w = this.env.rotationRate
+      const vr = this.a1
+      vr[0] = y[VX]! + w * yy
+      vr[1] = y[VX + 1]! - w * x
+      vr[2] = y[VX + 2]!
+      landerDrag(this.air, alt, vr, this.state.lander!, this.state.t, F)
+      return
+    }
     if (this.capsuleMode()) {
       // Blunt body trimmed by its offset CG: drag and banked lift through the CG (no torque), plus the canopies.
       capsuleForce(x, yy, z, y[VX]!, y[VX + 1]!, y[VX + 2]!, this.state.capsule.bank, this.chuteDrag, this.liftOn, this.env.rotationRate, F)
@@ -2451,7 +2817,7 @@ export class Simulation {
     const gyy = wb[2] * (I[0] * wb[0]) - wb[0] * (I[2] * wb[2])
     const gyz = wb[0] * (I[1] * wb[1]) - wb[1] * (I[0] * wb[0])
     // The booster's attitude is held by its flight computer (turned after the step at its rate).
-    const hold = this.boosterOn ? 0 : 1
+    const hold = this.boosterOn || this.landerOn ? 0 : 1
     const ax = (hold * (tq[0] - gyx)) / I[0]
     const ay = (hold * (tq[1] - gyy)) / I[1]
     const az = (hold * (tq[2] - gyz)) / I[2]
@@ -2826,14 +3192,18 @@ export class Simulation {
           this.emit('relight', { stage: id })
         }
         if (id === 'sat') this.emit('thrusters-on', { stage: id })
-        if (id === 'kick' && this.departure) this.emit('departure-ignition', { stage: id })
+        if (id === 'kick' && this.departure && !s.lander) this.emit('departure-ignition', { stage: id })
+        // Act VII: the descent engine's first light (powered descent begins); later throttle-ups are not marked.
+        if (id === 'kick' && s.lander && !s.events.some((e) => e.type === 'descent-engine')) this.emit('descent-engine', { stage: id })
       }
       // An abort or a crash is not an engine cut-off milestone.
       if (was && !now && !s.crashed && !s.aborted) {
         const extra = { stage: id, m0: s.burnStartMass[id], mf: this.mass() }
         if (id === 'boosters') this.emit('booster-burnout', extra)
         else if (id === 's1') this.emit('meco', extra)
-        else if (id === 'kick' && this.departure) this.emit('departure-cutoff', extra)
+        else if (id === 'kick' && s.lander) {
+          // A lander's descent engine shutting down (touchdown, or dry) is not a milestone of its own.
+        } else if (id === 'kick' && this.departure) this.emit('departure-cutoff', extra)
         else if (id === 'kick' && this.hasRetro) {
           this.emit('retro-burnout', extra)
           s.capsule.retroBurnoutT = s.t

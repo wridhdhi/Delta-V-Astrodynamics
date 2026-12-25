@@ -7,6 +7,7 @@ import { fmtFixed, fmtKms, fmtSmallMs } from '../format'
 import { ProgressLine, Sparkline } from './parts'
 import { RendezvousTelemetry } from './RendezvousTelemetry'
 import { fmtVoyageDistance } from '@/game/voyageHud'
+import { LanderTelemetry } from './LanderPanels'
 
 export function TelemetryCard({ hud }: { hud: FlightHud }) {
   // Orbit zoom swaps the ascent read-outs (q, pitch) for orbit ones (e, i), as in the mockups.
@@ -29,6 +30,7 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
   if (hud.entry && (hud.entry.inAir || hud.entry.splashed || hud.entry.peakG > 0)) return <EntryTelemetry hud={hud} />
   if (hud.landing) return <BoosterTelemetry hud={hud} />
   if (hud.rendezvous) return <RendezvousTelemetry hud={hud} />
+  if (hud.lander) return <LanderTelemetry hud={hud} />
 
   return (
     <section className="flex h-[400px] flex-col gap-3 p-4" aria-label="Telemetry">

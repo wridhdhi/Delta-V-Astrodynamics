@@ -168,7 +168,7 @@ function Decay() {
       <div className="flex items-center justify-between rounded-lg border border-line px-3 py-2">
         <div className="flex flex-col">
           <span className="text-sm font-semibold">Drag sail · {DRAG_SAIL.area} m²</span>
-          <span className="text-xs text-muted">+{DRAG_SAIL.mass} kg on {PAYLOADS.kite.name} ({PAYLOADS.kite.mass} kg) · deploys at the start</span>
+          <span className="text-xs text-muted">+{DRAG_SAIL.mass} kg on {PAYLOADS.kite7.name} ({PAYLOADS.kite7.mass} kg) · deploys at the start</span>
         </div>
         <Button size="sm" variant={sail ? 'primary' : 'default'} aria-pressed={sail} onClick={() => setSail(!sail)}>
           {sail ? 'Fitted' : 'Fit sail'}
@@ -225,12 +225,12 @@ export function KiteStack() {
     <section className="hud-card absolute right-3 top-16 flex w-80 flex-col gap-2.5 p-4" aria-label="Stack">
       <div className="flex items-center justify-between">
         <h2 className="text-md font-semibold">Stack</h2>
-        <span className="text-xs text-muted">In orbit · {PAYLOADS.kite.name} alone</span>
+        <span className="text-xs text-muted">In orbit · {PAYLOADS.kite7.name} alone</span>
       </div>
       <div className="flex items-center justify-between rounded-lg border border-line px-3 py-2.5">
         <div className="flex flex-col gap-0.5">
-          <span className="text-sm font-semibold">Payload · {PAYLOADS.kite.name}</span>
-          <span className="text-xs text-muted">{PAYLOADS.kite.mass} kg · 1 m² · no propulsion</span>
+          <span className="text-sm font-semibold">Payload · {PAYLOADS.kite7.name}</span>
+          <span className="text-xs text-muted">{PAYLOADS.kite7.mass} kg · 1 m² · no propulsion</span>
         </div>
         <Badge>Δv 0</Badge>
       </div>

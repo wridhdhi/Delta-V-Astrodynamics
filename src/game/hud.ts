@@ -19,6 +19,7 @@ import { DEFAULT_INCLINATION_TOLERANCE, type GoalCheck } from './mission'
 import type { RendezvousHud } from './rendezvous'
 import { voyageHud, type VoyageHud } from './voyageHud'
 import { extHud, type ExtHud } from './realHud'
+import { landerHud, type LanderHud } from './landerHud'
 import {
   HISTORY_KEYS,
   railKey,
@@ -284,6 +285,8 @@ export interface FlightHud {
   voyage: VoyageHud | null
   /** Act VIII, 10.1: the level's own rows (null on other levels). */
   ext: ExtHud | null
+  /** Act VII: the lander rows (null on other levels). */
+  lander: LanderHud | null
   /** Engine burns started so far. */
   burns: number
   goal: GoalCheck | null
@@ -814,6 +817,9 @@ export function buildHud(session: FlightSession): FlightHud {
     rendezvous: session.rv ? session.rv.hud() : null,
     voyage: voyageHud(session),
     ext: extHud(session),
+    lander: session.lander ? landerHud(session.lander) : null,
+    // A lander's thrust-to-weight is against the local gravity of its body.
+    ...(session.lander && { twr: session.lander.hoverThrottle() > 0 ? 1 / session.lander.hoverThrottle() : 0 }),
     burns: session.burns,
     goal: s.landed ? null : session.checkGoal(),
     ...subPoint(s.r, sim.env.rotationRate * s.t),

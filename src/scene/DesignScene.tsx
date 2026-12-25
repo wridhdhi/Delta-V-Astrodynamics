@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { ENGINES, SLOTS } from '@/sim/parts'
 import { useDesign, useFlownConfig, type DesignPart } from '@/store/design'
 import { clayMaterial, ringMaterial } from './materials'
+import { LanderModel } from './LanderModel'
 import { Rocket, type CalloutText } from './Rocket'
 import { geo } from './rocketGeometry'
 
@@ -79,7 +80,7 @@ export function DesignScene() {
         position={[0, 0.002, 0]}
         geometry={geo('turntable-ring', () => new THREE.RingGeometry(1.31, 1.325, 96))}
       />
-      <Rocket config={config} mode={mode} selected={selected} onSelect={select} callouts={callouts} />
+      {config.lander ? <LanderModel config={config} mode={mode} /> : <Rocket config={config} mode={mode} selected={selected} onSelect={select} callouts={callouts} />}
     </group>
   )
 }

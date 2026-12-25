@@ -11,6 +11,7 @@ import { keyboard } from '@/input/controller'
 import { ABORT_HOLD_MS, type ActionId } from '@/input/keymap'
 import { cn } from '@/lib/utils'
 import { useFlight } from '@/store/flight'
+import { LanderDock } from './LanderPanels'
 
 const press = (action: ActionId) => () => keyboard.trigger(action)
 
@@ -98,6 +99,8 @@ function Separation({ hud }: { hud: FlightHud }) {
   const boostersDone = b.present && b.status === 'separated'
   const fairingDone = hud.payload.status !== 'stowed'
   const deployed = hud.payload.status === 'deployed'
+  // Act VII: the lander's shell and canopies go with Space (ahead of the flight computer).
+  if (hud.lander) return <LanderDock hud={hud} />
   if (hud.landing) {
     // The booster flying home (4.4): the legs open with the landing burn, which Space lights.
     const l = hud.landing
