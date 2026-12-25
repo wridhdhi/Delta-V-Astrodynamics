@@ -15,6 +15,8 @@ describe('builder: which levels and which steps', () => {
     expect(isBuildLevel(getLevel('10.1'))).toBe(true)
     // Acts I–X (the new worlds of Act XI on are all build levels: their own tests check them).
     expect(allLevels().filter((l) => Number(l.id.split('.')[0]) <= 10).filter(isBuildLevel).map((l) => l.id)).toEqual(['1.1', '1.2', '1.3', '1.4', '10.1'])
+    // Act XIII (Grand Tour): all four are build levels, each starting mid-mission.
+    expect(allLevels().filter((l) => l.act === 'XIII').filter(isBuildLevel).map((l) => l.id)).toEqual(['13.1', '13.2', '13.3', '13.4'])
   })
 
   it('a pad build walks every step; a mid-mission build only payload and delivery', () => {

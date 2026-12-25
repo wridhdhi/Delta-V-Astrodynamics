@@ -56,7 +56,7 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
       ? { label: 'Docked', dot: 'emerald' as const }
       : { label: 'Chaser', dot: 'ink' as const }
     : hud.field
-    ? { label: hud.field.level === 'IX' ? 'Earth–Moon field' : 'Two-star field', dot: hud.result?.outcome === 'success' ? ('emerald' as const) : ('ink' as const) }
+    ? { label: hud.field.level === 'IX' ? 'Earth–Moon field' : hud.field.level === 'XIII' ? 'Mid-mission' : 'Two-star field', dot: hud.result?.outcome === 'success' ? ('emerald' as const) : ('ink' as const) }
     : hud.voyage
     ? { label: `About ${hud.voyage.bodyName}`, dot: hud.voyage.inTargetSoi ? ('emerald' as const) : ('ink' as const) }
     : hud.stages.sat.present && hud.ext?.kind !== 'strange'

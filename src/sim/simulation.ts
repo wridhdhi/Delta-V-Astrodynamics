@@ -336,6 +336,8 @@ export interface SimState {
   ullage: StageId | null
   fairingAttached: boolean
   payloadDeployed: boolean
+  /** Act XIII: payload mass already released or set down (smallsats off the dispenser, a rover on the ground), kg. */
+  payloadReleased?: number
   /** Liquid throttle, 0..1. Solids ignore it. */
   throttle: number
   attitude: Attitude
@@ -1153,6 +1155,21 @@ export class Simulation {
     return c[0] !== 0 || c[1] !== 0 || c[2] !== 0
   }
 
+  /**
+   * Act XIII: part of the payload leaves the stack (a smallsat off the dispenser, a rover set down):
+   * the rest flies on, lighter. Returns the mass released, kg.
+   */
+  releasePayloadMass(kg: number): number {
+    const s = this.state
+    const left = this.spec.payloadMass - (s.payloadReleased ?? 0)
+    const m = Math.min(Math.max(0, kg), left)
+    if (!(m > 0) || s.crashed) return 0
+    s.payloadReleased = (s.payloadReleased ?? 0) + m
+    this.mp = this.massProps()
+    s.cg = this.mp.cg
+    return m
+  }
+
   /** Record a flight event from outside the sim (Act V guidance: its burns, the first fix, contact). */
   mark(type: SimEventType, extra: Partial<SimEvent> = {}) {
     this.emit(type, extra)
@@ -1428,8 +1445,9 @@ export class Simulation {
   mass(): number {
     const s = this.state
     if (s.booster.active) return this.spec.s1.dryMass + s.stages.s1.fuel
-    if (s.payloadDeployed) return this.spec.payloadMass + (s.stages.sat.attached ? s.stages.sat.fuel : 0)
-    let m = this.spec.payloadMass + (s.fairingAttached ? this.spec.fairingMass : 0)
+    const payload = this.spec.payloadMass - (s.payloadReleased ?? 0)
+    if (s.payloadDeployed) return payload + (s.stages.sat.attached ? s.stages.sat.fuel : 0)
+    let m = payload + (s.fairingAttached ? this.spec.fairingMass : 0)
     for (const id of STAGE_IDS) {
       const st = s.stages[id]
       const spec = this.stageSpec(id)
@@ -1452,7 +1470,7 @@ export class Simulation {
       return { id, fuel: st.fuel - r, dryMass: spec.dryMass + r, mdot: spec.mdot, thrustVac: spec.thrustVac }
     }
     return {
-      payloadMass: s.booster.active ? 0 : this.spec.payloadMass,
+      payloadMass: s.booster.active ? 0 : this.spec.payloadMass - (s.payloadReleased ?? 0),
       fairingMass: s.fairingAttached ? this.spec.fairingMass : 0,
       boosters: part('boosters'),
       s1: part('s1'),
@@ -2646,7 +2664,7 @@ export class Simulation {
     // The payload with only a kick motor under it, or with nothing (a satellite on its own thrusters).
     const kickOnly = !s.payloadDeployed && !s.stages.s2.attached && !s.stages.s1.attached
 
-    if (!booster) add(this.spec.payloadMass, L.payload.x + shift, L.payload.len, L.payload.r)
+    if (!booster) add(this.spec.payloadMass - (s.payloadReleased ?? 0), L.payload.x + shift, L.payload.len, L.payload.r)
     // Hydrazine sits in the satellite's own tank, near its middle.
     if (s.stages.sat.attached) add(s.stages.sat.fuel, L.payload.x + shift, L.payload.len * 0.3, L.payload.r * 0.5)
     if (!s.payloadDeployed && kick.attached && this.spec.kick) {

@@ -337,7 +337,7 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   },
   'no-capture': {
     title: 'Not captured',
-    text: 'The probe passed periapsis still faster than escape speed and left. A capture burn has to take the hyperbola’s excess away at periapsis: Δv = √(v∞² + 2μ/rₚ) − √(μ(2/rₚ − 2/(rₚ + rₐ))). Deeper periapsis, less Δv.',
+    text: 'The craft passed periapsis still faster than escape speed and left. A capture burn has to take the hyperbola’s excess away at periapsis: Δv = √(v∞² + 2μ/rₚ) − √(μ(2/rₚ − 2/(rₚ + rₐ))). Deeper periapsis, less Δv.',
   },
   'too-low': {
     title: 'Too low past the planet',
@@ -410,6 +410,22 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   'too-late': {
     title: 'Out of time',
     text: 'The time limit ran out before the goal was met.',
+  },
+  slot: {
+    title: 'Smallsat out of its slot',
+    text: 'A smallsat was released off its slot: its phase along the orbit (or its height) is outside the tolerance, and it has no engine to move.',
+  },
+  'no-ascent': {
+    title: 'No way back up',
+    text: 'The rover is down, but nothing that landed can fly the sample back to the orbiter.',
+  },
+  'burn-up': {
+    title: 'Burned up in the air',
+    text: 'The pass went too deep: the heat load passed what the heat shield can take.',
+  },
+  'missed-flyby': {
+    title: 'Missed the flyby',
+    text: 'A planned flyby did not happen: the craft crossed the moon’s orbit outside its sphere of influence.',
   },
   unstable: {
     title: 'Unstable orbit',
@@ -547,6 +563,10 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
     case 'insideCriticalPct':
     case 'radiusOverCriticalPct':
     case 'transferDays':
+    case 'slotErrorDeg':
+    case 'dockMs':
+    case 'apoErrorPct':
+    case 'tourDvMs':
       return x.field?.[metric] ?? Infinity
     case 'payloadShortKg':
       return x.strange?.payloadShortKg ?? Infinity

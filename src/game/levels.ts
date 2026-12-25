@@ -18,6 +18,7 @@ import act9 from './levels/act9.json'
 import act10 from './levels/act10.json'
 import act11 from './levels/act11.json'
 import act12 from './levels/act12.json'
+import act13 from './levels/act13.json'
 import { DEG, MU, OMEGA_EARTH, R_EARTH } from '@/sim/constants'
 import { biElliptic, circularSpeed, hohmannPlaneChange, needDeltaV, stateFromElements, visViva } from '@/sim/orbit'
 import type { SimEventType } from '@/sim/simulation'
@@ -36,6 +37,7 @@ import { isLanderGoal, validateLander, type LanderChoice, type LanderGoal, type 
 import { fieldNeed, isFieldGoal, validateField, type FieldChoice, type FieldGoal } from './fieldFlight'
 import type { BinaryHopSpec } from './binaryHop'
 import type { NBodySpec } from './nbodyLevel'
+import type { TourSpec } from './grandTour'
 import type { ThreeBodySpec } from './threeBody'
 import { buildConfig, validateBuild, type BuildSpec } from './buildSpec'
 
@@ -352,6 +354,14 @@ export type PrecisionMetric =
   | 'payloadShortKg'
   /** Act XI · 40: Stage 2 propellant short of the level's mark (goal.s2MinKg), kg. */
   | 's2MarkShortKg'
+  /** Delivery Run: the worst smallsat's distance from its slot, deg. */
+  | 'slotErrorDeg'
+  /** Fetch: closing speed at docking, m/s. */
+  | 'dockMs'
+  /** Aerocapture: apoapsis after the pass off the aim, % of it. */
+  | 'apoErrorPct'
+  /** Grand Tour: Δv spent on the corrections and the capture, m/s. */
+  | 'tourDvMs'
 
 export interface Precision {
   metric: PrecisionMetric
@@ -381,7 +391,8 @@ export interface LevelAutopilot {
 export type ActId = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'VIII' | 'IX' | 'X'
   | 'XI'
   | 'XII'
-export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
+  | 'XIII'
+export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII']
 
 export interface LevelMeta {
   id: string
@@ -429,6 +440,8 @@ export interface LevelMeta {
   threeBody?: ThreeBodySpec
   /** Act X: a flight under n-body gravity (see nbodyLevel.ts). */
   nbody?: NBodySpec
+  /** Act XIII: a mid-mission flight of its own (see grandTour.ts). */
+  tour?: TourSpec
   /** Act XII · 12.4: planet to planet about one star of a binary (binaryHop.ts). */
   binaryHop?: BinaryHopSpec
   /** The guided builder: the payloads, deliveries, strap-ons and engines the player picks from (see builder.ts). */
@@ -496,6 +509,10 @@ const METRICS: PrecisionMetric[] = [
   'transferDays',
   'payloadShortKg',
   's2MarkShortKg',
+  'slotErrorDeg',
+  'dockMs',
+  'apoErrorPct',
+  'tourDvMs',
 ]
 /** Events a level's breakpoint rail may stop at; a type may repeat (its 2nd, 3rd … occurrence). */
 const RAIL_EVENTS: SimEventType[] = [
@@ -726,7 +743,7 @@ function loadActs(files: ActFile[]) {
   return { sites, acts }
 }
 
-const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act7 as ActFile, act8 as ActFile, act9 as ActFile, act10 as ActFile, act11 as ActFile, act12 as ActFile])
+const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act7 as ActFile, act8 as ActFile, act9 as ActFile, act10 as ActFile, act11 as ActFile, act12 as ActFile, act13 as ActFile])
 
 export const ACTS: readonly Act[] = DATA.acts
 /** Every playable level, in campaign order. */

@@ -153,6 +153,8 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
     payloadName: disp ? `${disp.count} × ${PAYLOADS.smallsat.name}` : PAYLOADS[config.payloadId].name,
     payloadMass:
       (disp ? disp.count * PAYLOADS.smallsat.mass + SLOTS.dispenser.frameDry : PAYLOADS[config.payloadId].mass) +
+      // A lander carrying another payload (Act XIII: a rover on the Heron) still flies its own body.
+      (config.lander && config.payloadId !== config.lander.kind ? PAYLOADS[config.lander.kind].mass : 0) +
       (config.rcs ? RCS.dryMass : 0) + (config.dock ? DOCK.mass : 0) + (config.sail ? SAIL_MASS : 0),
     fairingMass: SLOTS.fairing.mass,
     coreCdA: CD * discArea(SLOTS.s1.diameter),

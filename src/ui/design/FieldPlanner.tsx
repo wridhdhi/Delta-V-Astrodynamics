@@ -3,7 +3,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { fieldPreview, type FieldChoice, type FieldPreview } from '@/game/fieldFlight'
-import { getLevel, type LevelMeta } from '@/game/levels'
+import { tourKnob, tourPreview } from '@/game/grandTour'
+import { getLevel, levelConfig, type LevelMeta } from '@/game/levels'
 import { hopTargetOf, hopTofOf } from '@/game/binaryHop'
 import { captureAbOf, targetAbOf, tofDaysOf } from '@/game/nbodyLevel'
 import { captureArc, WSB_ARCS } from '@/game/threeBody'
@@ -28,11 +29,13 @@ export function FieldPlanner({ onSave }: { onSave: () => void }) {
   const plan = usePlanChoice()
   const set = useDesign((s) => s.setVoyageChoice)
   const d = useDesignDerived()
-  const choice: FieldChoice = { tliMs: plan.tliMs, trimDays: plan.trimDays, route: plan.route, arc: plan.arc, captureAb: plan.captureAb, targetAb: plan.targetAb, tofDays: plan.tofDays, hopTarget: plan.hopTarget }
+  const config = useDesign((s) => s.config)
+  const choice: FieldChoice = { tliMs: plan.tliMs, trimDays: plan.trimDays, route: plan.route, arc: plan.arc, captureAb: plan.captureAb, targetAb: plan.targetAb, tofDays: plan.tofDays, hopTarget: plan.hopTarget, tour: plan.tour }
   const key = JSON.stringify(choice)
-  const preview = useMemo(() => fieldPreview(level, JSON.parse(key) as FieldChoice), [level, key])
+  // Act XIII: the plan depends on the build (the smallsats aboard, the delivery).
+  const preview = useMemo(() => (level.tour ? tourPreview(level, JSON.parse(key) as FieldChoice, levelConfig(config, level)) : fieldPreview(level, JSON.parse(key) as FieldChoice)), [level, key, config])
   const commit = (patch: FieldChoice) => set(levelId, patch)
-  const need = d.need?.total ?? 0
+  const need = preview?.needMs ?? d.need?.total ?? 0
   const fits = d.total >= need
   if (!preview) return null
   const fusion = level.nbody?.departure?.engineId === 'fusion'
@@ -94,6 +97,7 @@ function SliderRow({ label, value, min, max, step, aria, right, onDraft, onCommi
 
 function Controls({ level, choice, commit }: { level: LevelMeta; choice: FieldChoice; commit: (p: FieldChoice) => void }) {
   const tb = level.threeBody
+  if (level.tour) return <TourControl level={level} choice={choice} commit={commit} />
   if (tb?.kind === 'l1') return <TliControl level={level} choice={choice} commit={commit} />
   if (tb?.kind === 'halo') return <TrimControl level={level} choice={choice} commit={commit} />
   if (tb?.kind === 'capture') return <CaptureControl level={level} choice={choice} commit={commit} />
@@ -105,6 +109,15 @@ interface CtlProps {
   level: LevelMeta
   choice: FieldChoice
   commit: (p: FieldChoice) => void
+}
+
+/** Act XIII: each level's one knob (revolutions per slot, PDI range, periapsis aim, the tour). */
+function TourControl({ level, choice, commit }: CtlProps) {
+  const k = tourKnob(level, choice)
+  const [draft, setDraft] = useDraft(k?.value ?? 0)
+  if (!k) return null
+  const shown = tourKnob(level, { tour: draft }) ?? k
+  return <SliderRow label={shown.label} aria={k.aria} value={draft} min={k.knob.min} max={k.knob.max} step={k.knob.step} right={k.right} onDraft={setDraft} onCommit={(x) => commit({ tour: x })} />
 }
 
 function TliControl({ level, choice, commit }: CtlProps) {

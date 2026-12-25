@@ -15,7 +15,7 @@ import { RCS_AXIS_FORCE } from '@/sim/rcs'
 import { BOOSTERS, ENGINE_ORDER, ENGINES, FAIRING_ENVELOPE, PAYLOADS, SLOTS, STOWED, type BoosterKind, type EngineId, type PayloadId } from '@/sim/parts'
 import { buildVehicle, stackFromSpec, stackMass, type DeltaVBudget, type StageSpec, type VehicleConfig } from '@/sim/vehicle'
 import { evaluateBuild } from './autosize'
-import { deliveryOf, DISPENSER_COUNTS, type DeliveryKind } from './buildSpec'
+import { deliveryOf, DELIVERY_LANDER, DISPENSER_COUNTS, type DeliveryKind } from './buildSpec'
 import { isFieldLevel } from './fieldFlight'
 import { levelConfig, levelNeed, resolveSite, startsInOrbit, type FlightPlanChoice, type LaunchSite, type LevelMeta, type Need } from './levels'
 import { isEngineUnlocked } from './unlocks'
@@ -159,7 +159,8 @@ const thrustText = (n: number) => (n >= 1000 ? `${kN(n)} kN` : `${Math.round(n)}
 
 /** The vacuum Δv budget of what flies on this level (the whole stack from the pad; from orbit, only what is left). */
 export function stackBudget(level: LevelMeta, flown: VehicleConfig): DeltaVBudget {
-  if (level.voyage || isFieldLevel(level) || level.lander) return voyageBuild(flown, 1).budget
+  // Act XIII · 13.1: a field level that starts on Stage 2's residual counts Stage 2.
+  if (level.voyage || (isFieldLevel(level) && level.start?.upperFuelFraction === undefined) || level.lander) return voyageBuild(flown, 1).budget
   return evaluateBuild(flown, 1, startsInOrbit(level), level.start?.satelliteOnly === true, Boolean(level.hardware?.includes('capsule')), level.fluid).budget
 }
 
@@ -220,6 +221,7 @@ const withoutDelivery = (c: VehicleConfig): VehicleConfig => {
   delete o.kick
   delete o.tug
   delete o.dispenser
+  delete o.lander
   delete o.rcs
   delete o.sat
   return o
@@ -338,7 +340,16 @@ function deliveryOptions(kind: DeliveryKind, flown: VehicleConfig, option: MakeO
       ]
     case 'lander':
     case 'aeroshell':
-      return [option(kind, kind === 'lander' ? 'Lander · descent and ascent stages' : 'Aeroshell · heat shield and parachute', (c) => c, now === kind, (next) => stageMass(buildVehicle(next).kick), () => 'Loaded by the mission')]
+      return [
+        option(
+          kind,
+          kind === 'lander' ? 'Lander · descent and ascent stages' : 'Aeroshell · heat shield, parachute, small engine',
+          (c) => ({ ...withoutDelivery(c), lander: { kind: DELIVERY_LANDER[kind], descentFill: 1, ascentFill: 1 } }),
+          now === kind,
+          (next) => stageMass(buildVehicle(next).kick) + stageMass(buildVehicle(next).sat),
+          (_n, dv) => (kind === 'lander' ? `Heron: lands on its legs, the ascent stage flies home · ${stageDv(dv)}` : `Kite: brakes in air, no ascent stage · ${stageDv(dv)}`),
+        ),
+      ]
   }
 }
 

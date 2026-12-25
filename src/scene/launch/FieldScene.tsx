@@ -77,6 +77,8 @@ const drawn: Vec3 = [0, 0, 0]
 
 /** A level's zoom stops (scene units), from its opening scene. */
 function fieldStops(d: FieldSceneData): Stops {
+  // Act XIII: the level frames its own body and orbits.
+  if (d.stops) return d.stops
   const pad = Math.max(2000 / d.unitM, 1e-6)
   if (d.frame === 'rotating') {
     // Orbit frames the Earth as the Earth view does (2.04 radii); System holds L1–L5.
@@ -95,6 +97,7 @@ function fieldStops(d: FieldSceneData): Stops {
 
 /** The opening zoom: Orbit from a low orbit, the halo framed on a halo, else System. */
 function fieldStartZoom(d: FieldSceneData, stops: Stops): number {
+  if (d.startStop !== undefined) return d.startStop
   const e = d.bodies[0]
   if (d.frame === 'rotating' && e) {
     const r = Math.hypot(d.craft[0] - e.p[0], d.craft[1] - e.p[1], d.craft[2] - e.p[2])
@@ -114,6 +117,7 @@ function fieldStartZoom(d: FieldSceneData, stops: Stops): number {
 /** How a body is drawn. */
 function kindOf(d: FieldSceneData, k: number): GlobeKind {
   const b = d.bodies[k]!
+  if (b.look) return b.look
   if (d.frame === 'rotating') return b.name === 'Earth' ? 'earth' : 'body'
   return b.radius * d.unitM > STAR_RADIUS_M ? 'star' : 'body'
 }

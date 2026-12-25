@@ -540,7 +540,7 @@ export class FlightSession {
     this.voyage = voyage
     this.voyageWatch = voyage ? createVoyageWatch() : null
     // Acts IX–X: a three-body or n-body field level starts from its own planned state.
-    const field = fieldSetup(level, opts.plan)
+    const field = fieldSetup(level, opts.plan, this.config)
     this.sim = new Simulation(this.spec, {
       inclinationDeg: inclination,
       padLatitudeDeg: this.site.latitudeDeg,
@@ -1542,6 +1542,8 @@ export class FlightSession {
     if (this.sim.capsuleMode()) return this.sim.state.stages.kick.attached && !this.sim.isBurning('kick') ? this.sim.jettisonRetro() : false
     // Act VI: J drops the departure stage; the probe stays on its own.
     if (this.voyage) return this.sim.dropDeparture()
+    // Act XIII: the flight's own release (a smallsat off the dispenser).
+    if (this.field?.release) return this.field.release()
     return this.sim.deployPayload()
   }
 

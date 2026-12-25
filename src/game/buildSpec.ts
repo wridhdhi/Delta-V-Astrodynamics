@@ -34,6 +34,12 @@ interface BuildLevel {
   hardware?: string[]
 }
 
+/**
+ * The lander a 'lander' or an 'aeroshell' delivery flies on a build level (Act XIII): the
+ * two-stage Heron, or the Kite in its aeroshell (Act VII's own levels load theirs).
+ */
+export const DELIVERY_LANDER = { lander: 'heron', aeroshell: 'kite' } as const
+
 /** Dispenser sizes a level may offer. */
 export const DISPENSER_COUNTS = [2, 3, 4] as const
 
@@ -76,6 +82,7 @@ export function buildConfig(out: VehicleConfig, level: BuildLevel, chosen: Vehic
   const b = level.build
   delete out.tug
   delete out.dispenser
+  delete out.lander
   if (!b) {
     delete out.boosterKind
     return out
@@ -99,6 +106,7 @@ export function buildConfig(out: VehicleConfig, level: BuildLevel, chosen: Vehic
     out.dispenser = { count: chosen.dispenser?.count ?? 3 }
     out.payloadId = 'smallsat'
   }
+  if (fly === 'lander' || fly === 'aeroshell') out.lander = { kind: DELIVERY_LANDER[fly], descentFill: 1, ascentFill: 1 }
   // The RCS quads on the payload, on a full tank of hydrazine (the satellite's own).
   if (fly === 'rcs') {
     out.rcs = true

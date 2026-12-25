@@ -36,6 +36,9 @@ export type BodyId = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | '
   | StrangeBodyId
   // Act XII: other suns (sim/otherSunsBodies.ts).
   | 'cinder' | 'flint' | 'ember' | 'ash' | 'widdershins' | 'tandem'
+  // Act XIII · 13.4: two more Galilean moons for the tour.
+  | 'ganymede'
+  | 'callisto'
 
 /**
  * An atmosphere by altitude above the body's radius (m). Pressure ratio is
@@ -208,6 +211,18 @@ export const BODIES: Record<BodyId, Body> = {
     id: 'europa', name: 'Europa', mu: 3.2027e12, radius: 1_560_800, rotationRate: 2.0479e-5,
     atmosphere: null, j2: 4.355e-4, soi: 9.7e6, parent: 'jupiter', color: '#CDBFA8',
     orbit: { a: 671_100 * KM, e: 0.009, inc: 1.79 * DEG, raan: 100.47 * DEG, argp: 88.97 * DEG, meanAnomaly: 171.02 * DEG, n: (2 * Math.PI) / (3.551181 * 86_400) },
+  },
+  ganymede: {
+    // Act XIII · 13.4: in Jupiter's orbital plane with Europa (its own 0.2° to the equator dropped). Turns once per orbit.
+    id: 'ganymede', name: 'Ganymede', mu: 9.8878e12, radius: 2_631_200, rotationRate: 1.0164e-5,
+    atmosphere: null, j2: 1.27e-4, soi: laplaceSoi(1_070_400 * KM, 9.8878e12, 1.26686534e17), parent: 'jupiter', color: '#A89F91',
+    orbit: { a: 1_070_400 * KM, e: 0.0013, inc: 1.79 * DEG, raan: 100.47 * DEG, argp: 192.4 * DEG, meanAnomaly: 317.5 * DEG, n: (2 * Math.PI) / (7.154553 * 86_400) },
+  },
+  callisto: {
+    // Act XIII · 13.4: the outermost Galilean moon, in the same plane. Turns once per orbit.
+    id: 'callisto', name: 'Callisto', mu: 7.1793e12, radius: 2_410_300, rotationRate: 4.3574e-6,
+    atmosphere: null, j2: 3.27e-5, soi: laplaceSoi(1_882_700 * KM, 7.1793e12, 1.26686534e17), parent: 'jupiter', color: '#6E6258',
+    orbit: { a: 1_882_700 * KM, e: 0.0074, inc: 1.79 * DEG, raan: 100.47 * DEG, argp: 52.6 * DEG, meanAnomaly: 181.4 * DEG, n: (2 * Math.PI) / (16.689018 * 86_400) },
   },
   saturn: {
     id: 'saturn', name: 'Saturn', mu: 3.7931187e16, radius: 60_268 * KM, rotationRate: 1.6378e-4,

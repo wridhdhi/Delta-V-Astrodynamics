@@ -36,6 +36,9 @@ export function parseBuild(data: unknown): VehicleConfig | null {
   if (tug && typeof tug === 'object' && isFraction(tug.fuelFraction)) out.tug = { fuelFraction: tug.fuelFraction }
   const disp = d.dispenser as Record<string, unknown> | undefined
   if (disp && typeof disp === 'object' && (disp.count === 2 || disp.count === 3 || disp.count === 4)) out.dispenser = { count: disp.count }
+  // Act XIII: the lander or aeroshell delivery the builder picked (the levelConfig of each level decides if it flies).
+  const ld = d.lander as Record<string, unknown> | undefined
+  if (ld && typeof ld === 'object' && (ld.kind === 'heron' || ld.kind === 'kite') && isFraction(ld.descentFill) && isFraction(ld.ascentFill)) out.lander = { kind: ld.kind, descentFill: ld.descentFill, ascentFill: ld.ascentFill }
   if (d.baffles === true) out.baffles = true
   return out
 }
