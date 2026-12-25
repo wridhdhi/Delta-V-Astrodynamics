@@ -20,6 +20,7 @@ import type { RendezvousHud } from './rendezvous'
 import { voyageHud, type VoyageHud } from './voyageHud'
 import { extHud, type ExtHud } from './realHud'
 import { landerHud, type LanderHud } from './landerHud'
+import type { FieldHud } from './fieldFlight'
 import {
   HISTORY_KEYS,
   railKey,
@@ -287,6 +288,8 @@ export interface FlightHud {
   ext: ExtHud | null
   /** Act VII: the lander rows (null on other levels). */
   lander: LanderHud | null
+  /** Acts IX–X: the three-body / n-body rows (null on other levels). */
+  field: FieldHud | null
   /** Engine burns started so far. */
   burns: number
   goal: GoalCheck | null
@@ -782,13 +785,13 @@ export function buildHud(session: FlightSession): FlightHud {
     throttle: s.throttle,
     sas: s.sas,
     mass: sim.mass(),
-    twr: thrustToWeight(sim, session.level.start !== undefined || session.level.voyage !== undefined),
+    twr: thrustToWeight(sim, session.level.start !== undefined || session.level.voyage !== undefined || session.field !== null),
 
     dvLeft,
     dvToGoal,
     margin,
     secondStarLabel: session.level.secondStar?.label ?? null,
-    startsInOrbit: session.level.start !== undefined || session.level.voyage !== undefined,
+    startsInOrbit: session.level.start !== undefined || session.level.voyage !== undefined || session.field !== null,
 
     losses: { ...s.losses },
     lossTotal: totalLosses(s.losses),
@@ -820,6 +823,7 @@ export function buildHud(session: FlightSession): FlightHud {
     lander: session.lander ? landerHud(session.lander) : null,
     // A lander's thrust-to-weight is against the local gravity of its body.
     ...(session.lander && { twr: session.lander.hoverThrottle() > 0 ? 1 / session.lander.hoverThrottle() : 0 }),
+    field: session.field ? session.field.hud() : null,
     burns: session.burns,
     goal: s.landed ? null : session.checkGoal(),
     ...subPoint(s.r, sim.env.rotationRate * s.t),

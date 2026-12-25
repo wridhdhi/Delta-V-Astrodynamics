@@ -14,6 +14,7 @@ import act5 from './levels/act5.json'
 import type { SensorSpec } from '@/sim/kalman'
 import act6 from './levels/act6.json'
 import act8 from './levels/act8.json'
+import act9 from './levels/act9.json'
 import act10 from './levels/act10.json'
 import { DEG, MU, OMEGA_EARTH, R_EARTH } from '@/sim/constants'
 import { biElliptic, circularSpeed, hohmannPlaneChange, needDeltaV, stateFromElements, visViva } from '@/sim/orbit'
@@ -29,6 +30,9 @@ import { heavyConfig, heavyNeed, isHeavyGoal, validateHeavy, type HeavyGoal } fr
 import type { BodyId } from '@/sim/bodies'
 import act7 from './levels/act7.json'
 import { isLanderGoal, validateLander, type LanderChoice, type LanderGoal, type LanderSpecData } from './lander'
+import { fieldNeed, isFieldGoal, validateField, type FieldChoice, type FieldGoal } from './fieldFlight'
+import type { NBodySpec } from './nbodyLevel'
+import type { ThreeBodySpec } from './threeBody'
 
 /**
  * Orbit goal: apoapsis and periapsis each within altitudeToleranceKm of their
@@ -158,7 +162,7 @@ export interface RendezvousGoal {
   withinS: number
 }
 
-export type LevelGoal = OrbitGoal | AltitudeGoal | GroundTrackGoal | PredictGoal | SlotGoal | EntryGoal | LandingGoal | RendezvousGoal | VoyageGoal | RealOrbitGoal | HeavyGoal | LanderGoal
+export type LevelGoal = OrbitGoal | AltitudeGoal | GroundTrackGoal | PredictGoal | SlotGoal | EntryGoal | LandingGoal | RendezvousGoal | VoyageGoal | RealOrbitGoal | HeavyGoal | LanderGoal | FieldGoal
 
 /**
  * The second vehicle and how the two meet (Act V). The target flies a
@@ -247,7 +251,7 @@ export interface BiEllipticSpec {
 }
 
 /** Flight-plan choices the player makes before launch. */
-export interface FlightPlanChoice extends VoyageChoice, RealOrbitChoice, LanderChoice {
+export interface FlightPlanChoice extends VoyageChoice, RealOrbitChoice, LanderChoice, FieldChoice {
   /** Bi-elliptic turn-around radius r_b / r₁. */
   turnRatio?: number
   /** GEO phasing: revolutions of the drift orbit (≈ days). */
@@ -325,6 +329,18 @@ export type PrecisionMetric =
   | 'batteryPct'
   /** Lander (Act VII): propellant the descent or ascent stage burned, kg (landed or holding at the orbiter). */
   | 'propellantKg'
+  /** Acts IX–X: Δv spent over the planner's best, %. */
+  | 'dvOverBestPct'
+  /** Halo: station-keeping trims, m/s. */
+  | 'trimDvMs'
+  /** Ballistic capture: 0 when the low-energy route flew, 1 for Hohmann. */
+  | 'lowEnergy'
+  /** Two suns: how far inside the critical radius the orbit is, % (negative: outside). */
+  | 'insideCriticalPct'
+  /** Two suns: how far outside the critical radius, % of it. */
+  | 'radiusOverCriticalPct'
+  /** Open galaxy: days from departure to arrival. */
+  | 'transferDays'
 
 export interface Precision {
   metric: PrecisionMetric
@@ -396,6 +412,10 @@ export interface LevelMeta {
   body?: BodyId
   /** Act VII: a lander or entry probe on another world (see lander.ts). */
   lander?: LanderSpecData
+  /** Act IX: a flight in the Earth–Moon three-body field (see threeBody.ts). */
+  threeBody?: ThreeBodySpec
+  /** Act X: a flight under n-body gravity (see nbodyLevel.ts). */
+  nbody?: NBodySpec
 }
 
 /** A level on the map that is not playable yet. */
@@ -449,6 +469,12 @@ const METRICS: PrecisionMetric[] = [
   's2ShortKg',
   'batteryPct',
   'propellantKg',
+  'dvOverBestPct',
+  'trimDvMs',
+  'lowEnergy',
+  'insideCriticalPct',
+  'radiusOverCriticalPct',
+  'transferDays',
 ]
 /** Events a level's breakpoint rail may stop at; a type may repeat (its 2nd, 3rd … occurrence). */
 const RAIL_EVENTS: SimEventType[] = [
@@ -550,6 +576,8 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     if (isHeavyGoal(g)) validateHeavy(l, fail)
   } else if (isLanderGoal(g)) {
     // Checked with its lander data (validateLander, below).
+  } else if (isFieldGoal(g)) {
+    validateField(l, fail)
   } else if (!num(g.altitudeKm) || g.altitudeKm <= 0) fail('goal.altitudeKm')
   validateVoyage(l.voyage, g, fail)
   validateRealOrbit(l, fail)
@@ -563,7 +591,7 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     }
     if (g.inclinationDeg !== undefined && !(num(g.inclinationDeg) && g.inclinationDeg >= 0 && g.inclinationDeg <= 180)) fail('goal.inclinationDeg')
     for (const k of ['argPeriapsisDeg', 'raanDeg'] as const) if (g[k] !== undefined && !(num(g[k]) && g[k]! >= 0 && g[k]! < 360)) fail(`goal.${k}`)
-  } else if (g.type !== 'altitude' && g.type !== 'groundtrack' && g.type !== 'predict' && g.type !== 'slot' && g.type !== 'entry' && g.type !== 'landing' && g.type !== 'rendezvous' && !isVoyageGoal(g) && !isRealOrbitGoal(g) && !isHeavyGoal(g) && !isLanderGoal(g)) {
+  } else if (g.type !== 'altitude' && g.type !== 'groundtrack' && g.type !== 'predict' && g.type !== 'slot' && g.type !== 'entry' && g.type !== 'landing' && g.type !== 'rendezvous' && !isVoyageGoal(g) && !isRealOrbitGoal(g) && !isHeavyGoal(g) && !isLanderGoal(g) && !isFieldGoal(g)) {
     fail(`unknown goal type ${String((g as { type?: unknown }).type)}`)
   }
   if (l.start && !(l.start.type === 'orbit' && num(l.start.altitudeKm) && l.start.altitudeKm >= 150 && num(l.start.inclinationDeg))) fail('start')
@@ -671,7 +699,7 @@ function loadActs(files: ActFile[]) {
   return { sites, acts }
 }
 
-const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act7 as ActFile, act8 as ActFile, act10 as ActFile])
+const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act7 as ActFile, act8 as ActFile, act9 as ActFile, act10 as ActFile])
 
 export const ACTS: readonly Act[] = DATA.acts
 /** Every playable level, in campaign order. */
@@ -741,7 +769,7 @@ export function goalApsides(level: LevelMeta): { ap: number; pe: number } {
   const g = level.goal
   if (g.type === 'altitude') return { ap: g.altitudeKm * 1000, pe: g.altitudeKm * 1000 }
   // A booster coming home has no orbit to aim at; a voyage aims at another body (voyage.ts).
-  if (g.type === 'landing' || isVoyageGoal(g) || isLanderGoal(g)) return { ap: 0, pe: 0 }
+  if (g.type === 'landing' || isVoyageGoal(g) || isLanderGoal(g) || isFieldGoal(g)) return { ap: 0, pe: 0 }
   if (g.type === 'rendezvous') {
     // The target's circle.
     const h = (level.rendezvous?.target.altitudeKm ?? level.start?.altitudeKm ?? 0) * 1000
@@ -839,6 +867,9 @@ export function levelNeed(level: LevelMeta, site: LaunchSite = getSite(DEFAULT_S
     const ideal = rendezvousIdealDv(level, plan, MU)
     return { kind: 'rendezvous', ideal, losses: loss, spin: 0, total: ideal + loss }
   }
+  // Acts IX–X: the planner's burns for the player's choices (threeBody.ts, nbodyLevel.ts).
+  const field = fieldNeed(level, plan)
+  if (field) return field
   if (level.voyage) {
     // The planner's impulsive burns for the player's choices (corrections it cannot foresee count 0).
     const n = voyageSetup(level.id, level.voyage, plan).numbers
@@ -961,12 +992,13 @@ export function levelConfig(config: VehicleConfig, level: LevelMeta): VehicleCon
   else if (level.hardware?.includes('ion')) out.sat = { fuelFraction: 1, engineId: 'ion' }
   else delete out.sat
   // Act VI: the departure stage as the level loads it.
-  const dep = level.voyage?.departure
+  const dep = level.voyage?.departure ?? level.threeBody?.departure ?? level.nbody?.departure
   if (level.hardware?.includes('departure') && dep) out.departure = { engineId: dep.engineId, fuelFraction: dep.fill }
   else delete out.departure
   // Act IV: the capsule in Relay-1's place, its retro pack loaded as the level fixes it or as the player chose.
   // Act VI: the Pathfinder probe.
-  out.payloadId = level.hardware?.includes('capsule') ? 'capsule' : level.voyage ? 'probe' : 'relay1'
+  // Acts IX–X: Pathfinder again on a departure stage (Relay-1 keeps station on a halo).
+  out.payloadId = level.hardware?.includes('capsule') ? 'capsule' : level.voyage || (dep && level.hardware?.includes('departure')) ? 'probe' : 'relay1'
   if (level.hardware?.includes('retro')) out.retro = { fuelFraction: level.retro?.fill ?? config.retro?.fuelFraction ?? DEFAULT_RETRO_FILL }
   else delete out.retro
   // Act V: translation RCS quads and a docking port on Relay-1, only where a level lists them.

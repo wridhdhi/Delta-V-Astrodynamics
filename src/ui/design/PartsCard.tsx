@@ -83,6 +83,15 @@ export function PartsCard() {
               <InfoRow title="Xenon tank" value={`${SLOTS.ion.capacity} kg max`} sub={`${SLOTS.ion.thrusters} × ${ENGINES.ion.thrustVac} N Hall thruster · Isp ${ENGINES.ion.ispVac.toLocaleString('en-US')} s · Act VI`} inUse={flown.sat?.engineId === 'ion'} />
             </>
           )}
+          {/* Act X hardware: the fusion drive is fiction, and says so. */}
+          {isEngineUnlocked(ENGINES.fusion, act) && (
+            <InfoRow
+              title="Fusion drive · fiction"
+              value={`+${fmtTonnes(ENGINES.fusion.mass)}`}
+              sub={`In the departure stage · ${ENGINES.fusion.thrustVac / 1000} kN · Isp ${ENGINES.fusion.ispVac.toLocaleString('en-US')} s · no such engine exists · Act X`}
+              inUse={flown.departure?.engineId === 'fusion'}
+            />
+          )}
           <InfoRow title="Solid booster" value={`${fmtTonnes(SLOTS.booster.fuel)} fixed`} sub={`Casing ${fmtTonnes(SLOTS.booster.casingDry)} · burns once, can't stop`} />
         </TabsContent>
         <TabsContent value="payload" className="flex flex-col gap-2">

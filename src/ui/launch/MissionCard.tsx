@@ -15,6 +15,7 @@ import { ProgressLine } from './parts'
 import { VoyageRows } from './VoyageRows'
 import { ExtRows } from './ExtRows'
 import { LanderRows } from './LanderPanels'
+import { FieldRows } from './FieldRows'
 import { useWorkingOpen } from '@/store/working'
 
 const STATUS: Record<FlightPhase, { label: string } & Pick<BadgeProps, 'tone' | 'dot'>> = {
@@ -68,6 +69,8 @@ export function MissionCard({ hud }: { hud: FlightHud }) {
         <LanderRows hud={hud} />
       ) : hud.rendezvous ? (
         <RendezvousRows hud={hud} />
+      ) : hud.field ? (
+        <FieldRows hud={hud} />
       ) : hud.voyage ? (
         <VoyageRows hud={hud} />
       ) : hud.ext ? (

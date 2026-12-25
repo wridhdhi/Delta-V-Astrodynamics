@@ -60,6 +60,8 @@ const RV_ZOOM = { dock: 0.1, nav: 0.45 } as const
 const startZoom = (s: FlightSession) => {
   const m = s.level.rendezvous?.mode
   if (m === 'dock' || m === 'nav') return RV_ZOOM[m]
+  // Acts IX–X: the whole system in view (FieldScene maps the stops to its own scale).
+  if (s.field) return 3
   return s.level.start || s.level.voyage ? 2 : 0
 }
 

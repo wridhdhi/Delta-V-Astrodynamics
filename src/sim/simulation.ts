@@ -27,6 +27,7 @@ import { propagateConic, timeToRadius } from './conics'
 import { shiftFrame, soiSafeStep, soiTransition, type PatchedOptions } from './patched'
 import type { RailsPropagator } from './meanElements'
 import type { Perturbation } from './perturbations'
+import type { CoastModel } from './threeBodyCoast'
 import {
   CAPSULE,
   CHUTES,
@@ -593,6 +594,11 @@ export class Simulation {
    * railsSafe, the sim stays off rails (see sim/perturbations.ts).
    */
   perturbations: Perturbation[] = []
+  /**
+   * Acts IX–X: coasting integrates the full equations (central gravity plus the
+   * perturbations) on an adaptive integrator in place of Kepler rails (null: rails).
+   */
+  coaster: CoastModel | null = null
   /** Patched conics: the epoch and the bodies in play (null: one body, the start one, for the whole flight). */
   readonly patched: PatchedOptions | null
   private readonly pertAcc = vec3()
@@ -1324,6 +1330,8 @@ export class Simulation {
     // A capsule is one blunt body flying trimmed: no slender-rocket dynamics to resolve in the air.
     // So is the booster coming home, held tail first by its grid fins.
     if (this.altitude < this.airTop) return this.capsuleMode() || this.boosterMode() ? MAX_WARP_VACUUM : MAX_WARP_ATMOSPHERE
+    // Three bodies or n bodies (Acts IX–X): months of coasting on the adaptive integrator.
+    if (this.coaster) return this.canCoastOnRails() ? MAX_WARP_VOYAGE : MAX_WARP_VACUUM
     // Between bodies: months of coasting on rails; a low-thrust burn integrated under warp.
     if (this.patched) return this.canBurnOnRails() ? MAX_WARP_LOW_THRUST : this.canCoastOnRails() ? MAX_WARP_VOYAGE : MAX_WARP_VACUUM
     if (!this.canCoastOnRails()) return MAX_WARP_VACUUM
@@ -1387,6 +1395,8 @@ export class Simulation {
     if (s.lander?.landed) return false
     if (STAGE_IDS.some((id) => this.isBurning(id))) return false
     if (this.translating()) return false
+    // Acts IX–X: the coast model integrates every pull there is (sim/threeBodyCoast.ts).
+    if (this.coaster) return true
     // The rails know only the central body's pull: a perturbation that matters keeps the sim stepped
     // (unless it brings rails of its own, Act VIII).
     if (this.perturbations.some((p) => !p.railsSafe && !p.rails)) return false
@@ -1413,6 +1423,7 @@ export class Simulation {
     if (dt > 0 && this.landerFloating()) return this.floatOnRails(dt)
     if (this.patched && dt > 0 && this.canBurnOnRails()) return this.burnOnRails(dt)
     if (!(dt > 0) || !this.canCoastOnRails()) return false
+    if (this.coaster) return this.coastIntegrated(dt)
     if (this.patched) return this.coastPatched(dt)
     const s = this.state
     // Never into the air on rails: stop just above it (stepped flight takes over).
@@ -1439,6 +1450,36 @@ export class Simulation {
     }
     this.stepTarget(dt)
     s.t += dt
+    if (s.sas || s.guided) {
+      this.targetQuat(s.q)
+      s.w = vec3()
+    }
+    this.measureAttitude()
+    return true
+  }
+
+  /**
+   * Acts IX–X: coast on the coast model (three-body or n-body, adaptive
+   * steps, a step budget per call: it may stop short of dt). Debris rides
+   * two-body conics about the origin. The attitude holds its target.
+   */
+  private coastIntegrated(dt: number): boolean {
+    const s = this.state
+    const r: Vec3 = [s.r[0], s.r[1], s.r[2]]
+    const v: Vec3 = [s.v[0], s.v[1], s.v[2]]
+    const done = this.coaster!.advance(s.t, r, v, dt)
+    if (!(done > 0)) return false
+    s.r = r
+    s.v = v
+    for (const d of s.debris) {
+      if (d.landed) continue
+      const dr = vec3(), dv = vec3()
+      if (propagateKepler(d.r, d.v, done, this.env.mu, dr, dv)) {
+        d.r = dr
+        d.v = dv
+      }
+    }
+    s.t += done
     if (s.sas || s.guided) {
       this.targetQuat(s.q)
       s.w = vec3()

@@ -23,7 +23,7 @@ export function DeltaVCard() {
   if (d.landing) return <ReturnBudget o={d.landing} stars={d.stars} />
   const need = d.need?.total ?? 0
   // A satellite on its own counts in m/s (its whole budget is under 200); a rocket in km/s.
-  const small = d.satelliteOnly || d.capsule
+  const small = d.satelliteOnly || d.capsule || (d.voyage && !d.spec.kick)
   const v = (x: number) => (small ? Math.round(x).toLocaleString('en-US') : fmtKms(x))
   const unit = small ? 'm/s' : 'km/s'
   // Whole km/s past the larger of total and need, at least 11 (mockup scale); 50 m/s steps for a satellite.
@@ -32,7 +32,7 @@ export function DeltaVCard() {
   let x = 0
   const segs = SEGMENTS.map((s) => {
     const dv = d.byStage[s.id].dv
-    const seg = { ...s, label: s.id === 'kick' && d.capsule ? 'Retro pack' : d.voyage && s.id === 'kick' ? 'Departure' : d.voyage && s.id === 'sat' ? 'Ion' : s.label, dv, left: x / scale, width: dv / scale }
+    const seg = { ...s, label: s.id === 'kick' && d.capsule ? 'Retro pack' : d.voyage && s.id === 'kick' ? (d.spec.kick?.engine.id === 'fusion' ? 'Fusion (fiction)' : 'Departure') : d.voyage && s.id === 'sat' && d.spec.sat?.engine.id === 'ion' ? 'Ion' : s.label, dv, left: x / scale, width: dv / scale }
     x += dv
     return seg
   })

@@ -11,6 +11,7 @@ import { voyageBuild, type VoyageChoice } from '@/game/voyage'
 import type { RealOrbitChoice } from '@/game/realOrbits'
 import { heavyNumbers, isHeavyGoal } from '@/game/heavy'
 import type { LanderChoice } from '@/game/lander'
+import { isFieldLevel, type FieldChoice } from '@/game/fieldFlight'
 import { currentSiteId, useApp } from './app'
 
 export type DesignPart = 'payload' | 'kick' | 's2' | 's1' | 'boosters'
@@ -46,7 +47,7 @@ interface DesignState {
   /** Act V rendezvous choices the player picked, per level id (revolutions, Lambert cell, burn time, approach speed). */
   rendezvousPlan: Record<string, RendezvousPlan>
   /** Act VI: the voyage choices (TLI, porkchop cell, flyby or capture periapsis), per level id. */
-  voyageChoice: Record<string, VoyageChoice>
+  voyageChoice: Record<string, VoyageChoice & FieldChoice>
   /** Act VIII: the inclination (8.1, 8.2) and the ceiling answer (8.3), per level id. */
   realChoice: Record<string, RealOrbitChoice>
   /** Act VII: the lander choice (PDI range, separation height, canopy, liftoff), per level id. */
@@ -73,7 +74,7 @@ interface DesignState {
   setRetroAt: (levelId: string, t: number) => void
   setLandingAlt: (levelId: string, m: number) => void
   setRendezvousPlan: (levelId: string, patch: RendezvousPlan) => void
-  setVoyageChoice: (levelId: string, patch: VoyageChoice) => void
+  setVoyageChoice: (levelId: string, patch: VoyageChoice & FieldChoice) => void
   setRealChoice: (levelId: string, patch: RealOrbitChoice) => void
   /** 10.1: heavy boosters (0, 2, 4, 6) in place of the standard ones. */
   setHeavyBoosters: (n: number) => void
@@ -166,7 +167,7 @@ export function planChoiceFor(
   retroAt: Record<string, number> = useDesign.getState().retroAt,
   landingAlt: Record<string, number> = useDesign.getState().landingAlt,
   rendezvousPlan: Record<string, RendezvousPlan> = useDesign.getState().rendezvousPlan,
-  voyageChoice: Record<string, VoyageChoice> = useDesign.getState().voyageChoice,
+  voyageChoice: Record<string, VoyageChoice & FieldChoice> = useDesign.getState().voyageChoice,
   realChoice: Record<string, RealOrbitChoice> = useDesign.getState().realChoice,
   landerChoice: Record<string, LanderChoice> = useDesign.getState().landerChoice,
 ): FlightPlanChoice {
@@ -304,7 +305,7 @@ export function useDesignDerived(): DesignDerived {
     const satelliteOnly = level.start?.satelliteOnly === true
     const capsule = Boolean(level.hardware?.includes('capsule'))
     // Act VI: only the departure stage and the probe fly (the launcher is gone).
-    const voyage = Boolean(level.voyage)
+    const voyage = Boolean(level.voyage) || isFieldLevel(level)
     const lander = Boolean(level.lander)
     const stats = voyage || lander ? voyageBuild(config, need?.total ?? 1) : evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule)
     // A level with no Δv Need (a prediction) has no margin to speak of.

@@ -26,6 +26,7 @@ import { VoyageScene } from './VoyageScene'
 import { HeavyScene } from './HeavyScene'
 import { RealOrbitCues } from './RealOrbitCues'
 import { LanderScene } from './LanderScene'
+import { FieldScene } from './FieldScene'
 import { behindPlanet, PIP, RENDER_OVERLAY, RENDER_PIP, resetCameraRotation, USER_EL_MAX, view } from './view'
 
 /** Scroll-to-zoom sensitivity (zoom stops per wheel pixel). */
@@ -48,7 +49,10 @@ export function LaunchScene() {
   // 10.1: a launch from another body (Gravis) is drawn about it, the stack in an inset.
   const otherBody = useFlight((s) => Boolean(s.session?.level.body && s.session.level.body !== 'earth'))
   const lander = useFlight((s) => Boolean(s.session?.level.lander))
+  // Acts IX–X: a three-body or n-body flight is drawn in its own frame (FieldScene).
+  const field = useFlight((s) => Boolean(s.session?.field))
   if (voyage) return <VoyageScene />
+  if (field) return <FieldScene />
   // Act VII: a lander is drawn about its own body, the ground under it (LanderScene).
   if (lander) return <LanderScene />
   if (otherBody) return <HeavyScene />
