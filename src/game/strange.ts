@@ -35,7 +35,7 @@ import { cross3, dot3, len3, normalize3, quatRotateInv, type Vec3 } from '@/sim/
 import { G0 } from '@/sim/constants'
 import { stateFromElements } from '@/sim/orbit'
 import { deliveryOf } from './buildSpec'
-import { buildVehicle, deltaVBudget, stackFromSpec, type StageSpec, type VehicleConfig } from '@/sim/vehicle'
+import { buildVehicle, type StageSpec, type VehicleConfig } from '@/sim/vehicle'
 import { ispAt } from '@/sim/atmosphere'
 
 /** The flight's goal: a closed orbit about the level's body, inside these limits. */
@@ -218,6 +218,8 @@ export interface StrangeFlown {
   maxR: number
   hill: number
   heldDays: number
+  /** 42: the delivery stage was a solid kick motor (one burn), not the restartable tug. */
+  solidKick: boolean
   payloadKg: number
   west: boolean
   kickDeg: number
@@ -245,6 +247,8 @@ export class StrangeFlight {
   private maxR = 0
   private maxEnergy = -Infinity
   private holdT0: number | null = null
+  /** Sim time of the verdict: the hold clock stops there while the player keeps watching. */
+  private verdictT: number | null = null
   private rcsStart = 0
   private result: { outcome: 'success' | 'fail'; reason: StrangeFail | 'no-liftoff' | 'fuel' | 'losses' | 'impact' | 'wrong-orbit' | null } | null = null
   private readonly twr: number
@@ -637,11 +641,7 @@ export class StrangeFlight {
           this.phase = 'hold'
           return
         }
-        const vAp = Math.sqrt((sim.env.mu * (2 / el.ra - 2 / (el.ra + el.rp))))
-        const dv = Math.max(0, Math.sqrt(sim.env.mu / el.ra) - vAp)
-        const m = sim.mass()
-        const burn = (m / spec.mdot) * (1 - Math.exp(-dv / (spec.engine.ispVac * G0)))
-        if (el.e < 1 && el.timeToAp <= burn / 2) {
+        if (el.e < 1 && this.burn2In() <= 0) {
           this.phase = 'burn2'
           sim.setThrottle(1)
         }
@@ -662,6 +662,18 @@ export class StrangeFlight {
     }
   }
 
+  /** 42: seconds until the rounding-off burn lights, half its length before apoapsis (Infinity: none to make). */
+  private burn2In(): number {
+    const sim = this.sim
+    const spec = sim.stageSpec('kick')
+    const el = sim.elements()
+    if (!spec || !(el.e < 1)) return Infinity
+    const vAp = Math.sqrt(sim.env.mu * (2 / el.ra - 2 / (el.ra + el.rp)))
+    const dv = Math.max(0, Math.sqrt(sim.env.mu / el.ra) - vAp)
+    const burn = (sim.mass() / spec.mdot) * (1 - Math.exp(-dv / (spec.engine.ispVac * G0)))
+    return Math.max(0, el.timeToAp - burn / 2)
+  }
+
   // ---------------------------------------------------------------------------
   // Verdict
   // ---------------------------------------------------------------------------
@@ -671,9 +683,14 @@ export class StrangeFlight {
   }
 
   afterStep() {
+    if (this.result) return
+    this.judge()
+    if (this.result) this.verdictT = this.sim.state.t
+  }
+
+  private judge() {
     const sim = this.sim
     const s = sim.state
-    if (this.result) return
     const r = len3(s.r)
     this.maxAlt = Math.max(this.maxAlt, r - this.R)
     this.maxR = Math.max(this.maxR, r)
@@ -742,6 +759,9 @@ export class StrangeFlight {
 
   nextEvent(): number {
     if (this.mode === 'transfer' && this.phase === 'wait') return this.sim.state.t + Math.max(0, TRANSFER_BURN_AT - this.sim.met)
+    if (this.mode === 'transfer' && this.phase === 'coast1') return this.sim.state.t + this.burn2In()
+    // 42: the hold ends after its days under Jupiter's pull.
+    if (this.mode === 'transfer' && this.phase === 'hold' && this.holdT0 !== null) return this.holdT0 + (this.goal.holdDays ?? 3) * 86_400
     // A pad launch coasting up to apoapsis: the warp stops where the circularising burn lights.
     if (this.mode === 'ascent' && this.ascent === 'coast' && !this.result) return this.sim.state.t + this.circIn(this.sim.elements())
     return Infinity
@@ -785,7 +805,7 @@ export class StrangeFlight {
 
   /** Days held under Jupiter's pull so far (42). */
   heldDays(): number {
-    return this.holdT0 === null ? 0 : (this.sim.state.t - this.holdT0) / 86_400
+    return this.holdT0 === null ? 0 : ((this.verdictT ?? this.sim.state.t) - this.holdT0) / 86_400
   }
 
   get flightPhase() {
@@ -817,6 +837,7 @@ export class StrangeFlight {
       maxR: this.maxR,
       hill: this.numbers.hill,
       heldDays: this.heldDays(),
+      solidKick: sim.stageSpec('kick')?.engine.solid ?? false,
       payloadKg: this.payloadKg,
       west: this.plan.west,
       kickDeg: this.plan.kickDeg,
@@ -829,11 +850,6 @@ export class StrangeFlight {
 /** The level's Act XI flight, if it is one (built after the sim is placed). */
 export function strangeFlightFor(level: LevelLike, sim: Simulation, plan: StrangeChoice, config: VehicleConfig): StrangeFlight | null {
   return isStrangeGoal(level.goal) ? new StrangeFlight(level.goal, sim, level, config, plan) : null
-}
-
-/** Vacuum Δv of a build, m/s (the Design view's budget). */
-export function strangeStackDv(config: VehicleConfig): number {
-  return deltaVBudget(stackFromSpec(buildVehicle(config))).total
 }
 
 /**

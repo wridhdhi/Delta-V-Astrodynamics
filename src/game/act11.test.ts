@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { voyageStops } from '@/scene/launch/zoomStops'
+import { heightsDrawnTrue, voyageStops } from '@/scene/launch/zoomStops'
 import { BODIES } from '@/sim/bodies'
+import { PROGRADE_STABLE_FRACTION, TETHER_A } from '@/sim/strangeWorlds'
 import { G_NEWTON } from '@/sim/heavyWorld'
 import { len3 } from '@/sim/vec3'
 import { DEFAULT_VEHICLE, type VehicleConfig } from '@/sim/vehicle'
-import { buildChecks, isBuildLevel, stepOptions } from './builder'
-import { getLevel, LEVELS, levelConfig, levelNeed, type FlightPlanChoice } from './levels'
+import { buildChecks, builderSteps, isBuildLevel, stepOptions } from './builder'
+import { getLevel, LEVELS, levelConfig, levelNeed, startsInOrbit, type FlightPlanChoice } from './levels'
 import { FlightSession } from './session'
-import { fmtSpeed, strangeHud } from './strangeHud'
+import { fmtSpeed, strangeFailText, strangeHud } from './strangeHud'
 
 const FRAME = 1 / 60
 
@@ -267,5 +268,67 @@ describe('Act XI · 11.4 Soup', () => {
     expect(r.outcome).toBe('fail')
     expect(r.reason).toBe('no-liftoff')
     expect(r.strange!.twr).toBe(0)
+  })
+})
+
+describe('Act XI · 11.5 Tidal Lock', () => {
+  const b = BODIES.tether
+  const l = () => getLevel('11.5')
+
+  it('a moon 4.26 Jupiter radii out: Hill radius 4,912 km, four of its radii; the stable edge 0.49 r_H', () => {
+    const rH = TETHER_A * Math.cbrt(b.mu / (3 * BODIES.jupiter.mu))
+    expect(rH / 1000).toBeCloseTo(4912, -1)
+    expect(rH / b.radius).toBeGreaterThan(4)
+    expect(rH / b.radius).toBeLessThan(4.2)
+    expect(b.soi).toBeCloseTo(rH, 6)
+    expect((PROGRADE_STABLE_FRACTION * rH - b.radius) / 1000).toBeCloseTo(1204, -1)
+    // Tidally locked: one turn per orbit about Jupiter.
+    expect(b.rotationRate).toBeCloseTo(Math.sqrt(BODIES.jupiter.mu / TETHER_A ** 3), 12)
+    // Every orbit it holds stands a radius or so up: drawn at true heights (Europa, 6.2 Hill radii, keeps Altitude ×5).
+    expect(heightsDrawnTrue('tether')).toBe(true)
+    expect(heightsDrawnTrue('europa')).toBe(false)
+    expect(heightsDrawnTrue('moon')).toBe(false)
+  })
+
+  it('starts mid-mission in its 100 km parking orbit: only the delivery stage flies', () => {
+    expect(startsInOrbit(l())).toBe(true)
+    expect(builderSteps(l())).not.toContain('s1')
+    const s = session('11.5', pick('11.5', 'delivery', 'tug'))
+    expect(s.strange?.mode).toBe('transfer')
+    expect((len3(s.sim.state.r) - b.radius) / 1000).toBeCloseTo(100, 6)
+    expect(s.sim.state.stages.s1.attached).toBe(false)
+  })
+
+  it('the default, a solid kick motor at 2,500 km: all its Δv in one burn, out of the Hill sphere: escaped', () => {
+    const s = session('11.5')
+    expect(s.config.kick).toBeDefined()
+    const { r } = fly(s, 10 * 86_400)
+    expect(r.outcome).toBe('fail')
+    expect(r.reason).toBe('escaped')
+    expect(r.strange!.maxR).toBeGreaterThan(r.strange!.hill)
+    expect(strangeFailText(r)?.text).toContain('solid kick motor')
+  })
+
+  it('the tug to 800 km: two burns, three days held well inside the stable edge: ★★★', () => {
+    const s = session('11.5', pick('11.5', 'delivery', 'tug'), { strangeAltKm: 800 })
+    const { r } = fly(s, 10 * 86_400)
+    expect(r.outcome).toBe('success')
+    expect(r.stars?.stars).toBe(3)
+    const x = r.strange!
+    expect(x.heldDays).toBeGreaterThanOrEqual(3)
+    expect(x.peAlt).toBeGreaterThanOrEqual(200_000)
+    expect(x.maxR).toBeLessThan(PROGRADE_STABLE_FRACTION * x.hill)
+  })
+
+  it('the tug to 2,000 km, past 0.49 r_H: Jupiter pulls it out within the hold: escaped', () => {
+    const s = session('11.5', pick('11.5', 'delivery', 'tug'), { strangeAltKm: 2000 })
+    const { r } = fly(s, 10 * 86_400)
+    expect(r.outcome).toBe('fail')
+    expect(r.reason).toBe('escaped')
+    expect(r.strange!.heldDays).toBeLessThan(3)
+    expect(strangeFailText(r)?.text).toContain('The orbit planned 2,000 km up reaches past that edge.')
+    // The hold clock stops at the verdict while the flight runs on.
+    for (let i = 0; i < 600; i++) s.tick(FRAME)
+    expect(s.strange!.heldDays()).toBe(r.strange!.heldDays)
   })
 })

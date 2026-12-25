@@ -5,6 +5,7 @@
  * heights scale their units: on Pebble a whole orbit is 15 cm/s and 120 m.
  */
 import { G0 } from '@/sim/constants'
+import { PROGRADE_STABLE_FRACTION } from '@/sim/strangeWorlds'
 import { len3 } from '@/sim/vec3'
 import type { PrecisionResult } from './mission'
 import type { ExtHud, ExtRow } from './realHud'
@@ -96,8 +97,10 @@ export function strangeHud(f: StrangeFlight): ExtHud {
     rows.push({ label: 'From Tether’s centre', value: fmtDistance(r), goal: `stable < ${fmtDistance(n.stableR)} · r_H ${fmtDistance(n.hill)}`, ok: r < n.stableR, warn: r > n.stableR, progress: Math.min(1, r / n.hill) })
     rows.push({ label: 'Jupiter’s tide / Tether’s pull', value: tide.toFixed(3), goal: '1 at r_H' })
     rows.push(orbitRow)
-    const held = f.heldDays()
-    if (f.flightPhase === 'hold') rows.push({ label: 'Hold', value: `day ${held.toFixed(1)} of ${g.holdDays ?? 3}`, progress: Math.min(1, held / (g.holdDays ?? 3)) })
+    // Capped at the goal: the flight runs on after the win while the player keeps watching.
+    const days = g.holdDays ?? 3
+    const held = Math.min(days, f.heldDays())
+    if (f.flightPhase === 'hold') rows.push({ label: 'Hold', value: `day ${held.toFixed(1)} of ${days}`, progress: held / days })
     else rows.push({ label: 'Plan', value: `raise to ${f.plan.altKm ?? '—'} km · ${f.flightPhase}` })
   }
   return { kind: 'strange', title, rows, decades: false, winTitle }
@@ -149,7 +152,7 @@ export function strangeFailText(r: FlightResult): { title: string; text: string 
   if (r.reason === 'escaped' && x.world === 'tether') {
     return {
       title: 'Taken by Jupiter',
-      text: `The orbit reached ${fmtDistance(x.maxR)} from Tether’s centre, past its Hill radius r_H = a (m/3M)^⅓ = ${fmtDistance(x.hill)}. Out there Jupiter’s tide is stronger than Tether’s pull. Prograde orbits stay only inside about 0.49 r_H; a solid kick motor puts all its Δv into one burn.`,
+      text: `The craft crossed Tether’s Hill radius r_H = a (m/3M)^⅓ = ${fmtDistance(x.hill)}. Out there Jupiter’s tide is stronger than Tether’s pull. Prograde orbits stay only inside about 0.49 r_H, ${fmtDistance(PROGRADE_STABLE_FRACTION * x.hill)} from the centre. ${x.solidKick ? 'A solid kick motor puts all its Δv into one burn: it cannot stop at a low orbit.' : `The orbit planned ${fmtDistance((x.altKm ?? 0) * 1000)} up reaches past that edge.`}`,
     }
   }
   if (r.reason === 'no-liftoff') {

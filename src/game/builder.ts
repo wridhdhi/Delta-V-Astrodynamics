@@ -17,7 +17,7 @@ import { buildVehicle, stackFromSpec, stackMass, type DeltaVBudget, type StageSp
 import { evaluateBuild } from './autosize'
 import { deliveryOf, DISPENSER_COUNTS, type DeliveryKind } from './buildSpec'
 import { isFieldLevel } from './fieldFlight'
-import { levelConfig, levelNeed, resolveSite, type FlightPlanChoice, type LaunchSite, type LevelMeta, type Need } from './levels'
+import { levelConfig, levelNeed, resolveSite, startsInOrbit, type FlightPlanChoice, type LaunchSite, type LevelMeta, type Need } from './levels'
 import { isEngineUnlocked } from './unlocks'
 import { voyageBuild } from './voyage'
 
@@ -61,7 +61,7 @@ export function isBuildLevel(level: LevelMeta): boolean {
 
 export function builderSteps(level: LevelMeta): BuilderStepId[] {
   if (!level.build) return []
-  return level.start ? MID_STEPS : PAD_STEPS
+  return startsInOrbit(level) ? MID_STEPS : PAD_STEPS
 }
 
 /** Surface gravity of a world, μ/R², m/s². */
@@ -119,7 +119,7 @@ const thrustText = (n: number) => (n >= 1000 ? `${kN(n)} kN` : `${Math.round(n)}
 /** The vacuum Δv budget of what flies on this level (the whole stack from the pad; from orbit, only what is left). */
 export function stackBudget(level: LevelMeta, flown: VehicleConfig): DeltaVBudget {
   if (level.voyage || isFieldLevel(level) || level.lander) return voyageBuild(flown, 1).budget
-  return evaluateBuild(flown, 1, Boolean(level.start), level.start?.satelliteOnly === true, Boolean(level.hardware?.includes('capsule')), level.fluid).budget
+  return evaluateBuild(flown, 1, startsInOrbit(level), level.start?.satelliteOnly === true, Boolean(level.hardware?.includes('capsule')), level.fluid).budget
 }
 
 /** Liftoff thrust (at the surface's pressure), mass and T/W against the site's effective gravity. */
@@ -402,7 +402,7 @@ export function needWhy(n: Need): string {
 export function buildChecks(level: LevelMeta, config: VehicleConfig, site: LaunchSite = resolveSite(level), plan: FlightPlanChoice = {}): BuildCheck[] {
   const flown = levelConfig(config, level)
   const steps = builderSteps(level)
-  const pad = !level.start
+  const pad = !startsInOrbit(level)
   const out: BuildCheck[] = []
 
   // Δv against the Need.
@@ -492,7 +492,7 @@ export function stackWords(c: VehicleConfig): string[] {
 function missingParts(level: LevelMeta, flown: VehicleConfig, steps: BuilderStepId[]): { text: string; fixStep: BuilderStepId } | null {
   const b = level.build
   if (b && !b.deliveries.includes('direct') && deliveryOf(flown) === 'direct') return { text: 'No delivery stage: this payload cannot reach its orbit on Stage 2', fixStep: 'delivery' }
-  if (level.start) return null
+  if (startsInOrbit(level)) return null
   const lift = flown.s1.fuelFraction > 0 || flown.boosterCount > 0 || (flown.heavyBoosters ?? 0) > 0
   if (!lift) return { text: 'Nothing lifts it: Stage 1 is empty and there are no boosters', fixStep: steps.includes('s1') ? 's1' : 'boosters' }
   const orbit = level.goal.type !== 'altitude'

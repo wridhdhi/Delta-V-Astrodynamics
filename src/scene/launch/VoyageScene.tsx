@@ -87,9 +87,10 @@ export function VoyageRig() {
   const s = useMemo(() => ({ r: vec3(), u: vec3(), b: vec3(), x: vec3() }), [])
   const sess = useFlight((st) => st.session)
 
-  // A voyage opens at the first stop that holds the craft (a parking orbit at Orbit, a capture far out at System).
+  // A voyage opens at the first stop that holds the craft (a parking orbit at Orbit, a capture far out at System);
+  // so does an Act XI flight that starts mid-mission in orbit (Tidal Lock).
   useEffect(() => {
-    if (!sess?.level.voyage) return
+    if (!sess || !(sess.level.voyage || sess.strange?.startsInOrbit)) return
     const st = sess.sim.state
     const stops = voyageStops(st.body)
     const d = Math.hypot(st.r[0], st.r[1], st.r[2])

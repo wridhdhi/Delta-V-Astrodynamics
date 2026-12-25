@@ -868,6 +868,11 @@ export function ellipseFromCircularBurns(rs: number, rp: number, ra: number, mu 
  * Phasing:  the along-track burn that lines the ground track up + allowance.
  * None:     a prediction level flies no burn (the allowance only).
  */
+/** The level begins in orbit (Act III's `start`, or an Act XI goal's parking orbit, 42): only the upper stages fly. */
+export function startsInOrbit(level: LevelMeta): boolean {
+  return Boolean(level.start) || (isStrangeGoal(level.goal) && level.goal.startAltKm !== undefined)
+}
+
 export function levelNeed(level: LevelMeta, site: LaunchSite = getSite(DEFAULT_SITE_ID), plan: FlightPlanChoice = {}): Need {
   const loss = level.lossAllowanceKmS * 1000
   const { ap, pe } = goalApsides(level)

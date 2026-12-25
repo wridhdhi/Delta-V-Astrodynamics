@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { autoSize, evaluateBuild, kickDeltaV, type AutosizeResult } from '@/game/autosize'
 import { planEntry, planGuided, type EntryPlan } from '@/game/entryPlan'
 import { planLanding, type LandingOutcome } from '@/game/landingPlan'
-import { getLevel, levelConfig, levelNeed, resolveSite, type FlightPlanChoice, type Need } from '@/game/levels'
+import { getLevel, levelConfig, levelNeed, resolveSite, startsInOrbit, type FlightPlanChoice, type Need } from '@/game/levels'
 import { loadBuild, loadBuilderUi, saveBuild, saveBuilderUi } from '@/game/save'
 import { isBuildLevel, liftoffNumbers, type BuilderStepId } from '@/game/builder'
 import { ENGINES, type EngineId } from '@/sim/parts'
@@ -153,7 +153,7 @@ export const useDesign = create<DesignState>((set, get) => ({
   runAutosize: (need) => {
     const app = useApp.getState()
     const level = getLevel(app.levelId)
-    const upperOnly = Boolean(level.start)
+    const upperOnly = startsInOrbit(level)
     const flown = levelConfig(get().config, level)
     const burns = levelNeed(level, resolveSite(level, currentSiteId(app)), planChoiceFor(app.levelId)).burns
     const kickBurn = flown.kick && burns ? burns[burns.length - 1] : undefined
@@ -337,7 +337,7 @@ export function useDesignDerived(): DesignDerived {
     const spec = buildVehicle(config)
     const level = getLevel(levelId)
     const need = levelNeed(level, resolveSite(level, siteId), plan)
-    const upperOnly = Boolean(level.start)
+    const upperOnly = startsInOrbit(level)
     const satelliteOnly = level.start?.satelliteOnly === true
     const capsule = Boolean(level.hardware?.includes('capsule'))
     // Act VI: only the departure stage and the probe fly (the launcher is gone).

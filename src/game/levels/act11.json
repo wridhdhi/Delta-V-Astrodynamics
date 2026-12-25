@@ -6,7 +6,8 @@
     { "id": "pebble-pad", "name": "Pebble", "latitudeDeg": 0 },
     { "id": "spinner-equator", "name": "Spinner Equator", "latitudeDeg": 0 },
     { "id": "leadmoon-pad", "name": "Lead Moon", "latitudeDeg": 0 },
-    { "id": "soup-shore", "name": "Soup Shore", "latitudeDeg": 0 }
+    { "id": "soup-shore", "name": "Soup Shore", "latitudeDeg": 0 },
+    { "id": "tether-orbit", "name": "Tether parking orbit", "latitudeDeg": 0 }
   ],
   "levels": [
     {
@@ -148,6 +149,39 @@
         "label": "losses under 1.5 km/s"
       }
     },
-    { "id": "11.5", "name": "Tidal Lock", "brief": "A moon close to Jupiter, with a small Hill sphere.", "planned": true }
+    {
+      "id": "11.5",
+      "name": "Tidal Lock",
+      "brief": "Raise a relay about a moon so close to Jupiter that its sphere of control is only four of its radii.",
+      "text": "Tether is a rocky moon 2,400 km across, 4.26 Jupiter radii from Jupiter's centre (inside Io's orbit), turned by the tide to keep one face toward it. Its Hill sphere, where its own pull beats Jupiter's tide, reaches r_H = a (m/3M)^⅓ = 4,912 km from its centre: about four of its radii. The relay starts in a 100 km parking orbit on its delivery stage. Raise it as high as you dare for coverage, then it has to hold for three days. Prograde orbits stay bound only inside about 0.49 r_H, 1,200 km up; past that Jupiter pumps the orbit's eccentricity until it hits Tether or leaves. A solid kick motor cannot stop: it puts all its Δv into one burn and throws the relay out of the Hill sphere. A restartable tug raises the orbit in two burns, Hohmann style. Pick the delivery in the builder and the height in the planner. Landing on Tether would need a lander this mission does not carry: this level is orbit only.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 200,
+        "startAltKm": 100,
+        "holdDays": 3,
+        "plan": { "altKm": { "min": 300, "max": 3000, "default": 2500 } }
+      },
+      "body": "tether",
+      "sites": ["tether-orbit"],
+      "build": {
+        "payloads": ["relay1"],
+        "deliveries": ["kick", "tug"],
+        "boosters": ["standard"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": [],
+      "precision": {
+        "metric": "apAltKm",
+        "max": 1200,
+        "label": "apoapsis inside the stable edge, 1,200 km up"
+      }
+    }
   ]
 }

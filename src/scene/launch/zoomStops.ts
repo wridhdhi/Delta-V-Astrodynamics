@@ -16,8 +16,17 @@ export type Stops = readonly [number, number, number, number, number]
  */
 export const TRUE_HEIGHTS_BELOW_M = 10_000
 
+/**
+ * Act XI · Tidal Lock: a moon whose Hill sphere is under this many radii is drawn with true heights.
+ * Every orbit it can hold already stands a radius or so up; "Altitude ×5" would throw the orbit far
+ * outside the Orbit view and leave the moon below the dock. (Europa, the tightest of the real moons,
+ * has 6.2 and keeps the stretch.)
+ */
+export const TRUE_HEIGHTS_HILL_RADII = 5
+
 export function heightsDrawnTrue(id: BodyId): boolean {
-  return BODIES[id].radius < TRUE_HEIGHTS_BELOW_M
+  const b = BODIES[id]
+  return b.radius < TRUE_HEIGHTS_BELOW_M || b.soi < TRUE_HEIGHTS_HILL_RADII * b.radius
 }
 
 /** Half view height at zoom z (clamped to the stops). */
