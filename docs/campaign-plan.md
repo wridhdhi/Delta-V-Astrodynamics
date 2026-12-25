@@ -11,7 +11,7 @@ throughout:
 - Every HUD number comes from sim state and carries units.
 - Every level has a headless test that flies it to ★★★.
 
-Ten acts. Acts I and II are built. The mockup's eight acts are kept in
+Ten acts, all built (Acts III–X as of 2026-12-25). The mockup's eight acts are kept in
 order, with two new ones inserted for landing and parachutes: IV Coming Home
 and VII Touchdown.
 
@@ -20,13 +20,13 @@ and VII Touchdown.
 | I ✓ | Gravity Well | Δv, the rocket equation, staging, launch sites | Solid boosters, kerolox |
 | II ✓ | Shape of Falling | Vis-viva, the six elements, ground track, Kepler's equation | Hydrolox |
 | III ✓ | Changing Lanes | Hohmann, bi-elliptic, plane change, phasing | Apogee kick motor (solid), satellite thrusters (monoprop) |
-| IV | Coming Home | Deorbit, the re-entry corridor, heating and g-load, parachutes, booster landing | Capsule with heat shield, retro pack, drogue and main parachutes, S1 legs and grid fins |
-| V | Meeting Up | Rendezvous: phasing, Lambert, navigation, docking | RCS translation quads, docking port |
-| VI | Leaving Home | Patched conics, SOI, porkchop plots, gravity assist, Oberth | Nuclear thermal, ion with xenon tanks |
-| VII | Touchdown | Landing under other gravities and airs: Moon, Mars, Titan | Lander (deep-throttle engine, legs, radar), aeroshell, supersonic parachute |
-| VIII | Real Orbits | Perturbations: J₂, Molniya, drag decay | Drag sail |
-| IX | Three Bodies | CR3BP: Lagrange points, halo orbits, ballistic capture | None (ion and hydrolox) |
-| X | Other Stars | Heavy gravity, n-body, open sandbox | Heavy boosters (6), fusion drive |
+| IV ✓ | Coming Home | Deorbit, the re-entry corridor, heating and g-load, parachutes, booster landing | Capsule with heat shield, retro pack, drogue and main parachutes, S1 legs and grid fins |
+| V ✓ | Meeting Up | Rendezvous: phasing, Lambert, navigation, docking | RCS translation quads, docking port |
+| VI ✓ | Leaving Home | Patched conics, SOI, porkchop plots, gravity assist, Oberth | Nuclear thermal, ion with xenon tanks |
+| VII ✓ | Touchdown | Landing under other gravities and airs: Moon, Mars, Titan | Lander (deep-throttle engine, legs, radar), aeroshell, supersonic parachute |
+| VIII ✓ | Real Orbits | Perturbations: J₂, Molniya, drag decay | Drag sail |
+| IX ✓ | Three Bodies | CR3BP: Lagrange points, halo orbits, ballistic capture | None (ion and hydrolox) |
+| X ✓ | Other Stars | Heavy gravity, n-body, open sandbox | Heavy boosters (6), fusion drive |
 
 ## Hardware ladder
 
@@ -158,13 +158,13 @@ milestone.
 | Act | Sim change |
 |---|---|
 | III | Kick stage (a fourth stage id). In-orbit separations: debris on orbits clear of the air coast on rails with the vehicle. Planned burns on a solid: lit half a burn before the point, cannot be cut. 10,000× rails warp. Deep zoom. Velocity-to-be-gained steering. Slot goal. Monoprop thrusters with long low-thrust burns. |
-| IV | US-76 temperature, so speed of sound and Mach. Mach-dependent Cd of blunt bodies. Capsule lift from CG offset, with bank angle. Sutton–Graves heating, heat load and ablator budget. g-load limit. Parachute model: deploy windows, inflation, Cd·A, tearing. Surface contact: splashdown and landing-leg limits. In-air restart and minimum throttle. Grid-fin aero control. |
-| V | A second propagated vehicle (target), the LVLH frame, translation RCS (6-DOF keys), contact limits, a Lambert solver, a measurement model and a Kalman filter. |
-| VI | **Body abstraction:** μ, radius, rotation, atmosphere model, J₂, SOI radius and Kepler ephemeris per body, replacing the Earth constants one call site at a time. Then patched conics with SOI frame switching (on rails too), heliocentric view and zoom, porkchop grid. Low-thrust burns under warp (step size adapted to thrust). |
-| VII | Surface gravity and air per body (Mars, Titan); the lander's 10–100% throttle; radar altitude over the surface; landing-contact limits; aeroshell and supersonic parachute; powered-descent guidance for the autopilot. |
-| VIII | J₂ in the integrator and its secular rates on rails; drag with solar activity; a long-duration decay run with averaged elements. |
-| IX | CR3BP integrator in the rotating frame, Jacobi constant, Lagrange points, differential correction for halos, zero-velocity-curve view. |
-| X | n-body integrator (adaptive step); custom bodies (2.5 g world, binary star). |
+| IV ✓ | US-76 temperature, so speed of sound and Mach. Mach-dependent Cd of blunt bodies. Capsule lift from CG offset, with bank angle. Sutton–Graves heating, heat load and ablator budget. g-load limit. Parachute model: deploy windows, inflation, Cd·A, tearing. Surface contact: splashdown and landing-leg limits. In-air restart and minimum throttle. Grid-fin aero control. |
+| V ✓ | A second propagated vehicle (target), the LVLH frame, translation RCS (6-DOF keys), contact limits, a Lambert solver, a measurement model and a Kalman filter. |
+| VI ✓ | **Body abstraction:** μ, radius, rotation, atmosphere model, J₂, SOI radius and Kepler ephemeris per body, replacing the Earth constants one call site at a time. Then patched conics with SOI frame switching (on rails too), heliocentric view and zoom, porkchop grid. Low-thrust burns under warp (step size adapted to thrust). |
+| VII ✓ | Surface gravity and air per body (Mars, Titan); the lander's 10–100% throttle; radar altitude over the surface; landing-contact limits; aeroshell and supersonic parachute; powered-descent guidance for the autopilot. |
+| VIII ✓ | J₂ in the integrator and its secular rates on rails; drag with solar activity; a long-duration decay run with averaged elements. |
+| IX ✓ | CR3BP integrator in the rotating frame, Jacobi constant, Lagrange points, differential correction for halos, zero-velocity-curve view. |
+| X ✓ | n-body integrator (adaptive step); custom bodies (2.5 g world, binary star). |
 
 ## Milestones
 
