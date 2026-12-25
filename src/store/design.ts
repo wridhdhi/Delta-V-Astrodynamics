@@ -8,6 +8,8 @@ import { loadBuild, saveBuild } from '@/game/save'
 import { ENGINES, type EngineId } from '@/sim/parts'
 import { buildVehicle, DEFAULT_VEHICLE, type VehicleConfig, type VehicleSpec } from '@/sim/vehicle'
 import { voyageBuild, type VoyageChoice } from '@/game/voyage'
+import type { RealOrbitChoice } from '@/game/realOrbits'
+import { heavyNumbers, isHeavyGoal } from '@/game/heavy'
 import { currentSiteId, useApp } from './app'
 
 export type DesignPart = 'payload' | 'kick' | 's2' | 's1' | 'boosters'
@@ -44,6 +46,8 @@ interface DesignState {
   rendezvousPlan: Record<string, RendezvousPlan>
   /** Act VI: the voyage choices (TLI, porkchop cell, flyby or capture periapsis), per level id. */
   voyageChoice: Record<string, VoyageChoice>
+  /** Act VIII: the inclination (8.1, 8.2) and the ceiling answer (8.3), per level id. */
+  realChoice: Record<string, RealOrbitChoice>
 
   select: (p: DesignPart) => void
   setViewMode: (m: ViewMode) => void
@@ -67,6 +71,11 @@ interface DesignState {
   setLandingAlt: (levelId: string, m: number) => void
   setRendezvousPlan: (levelId: string, patch: RendezvousPlan) => void
   setVoyageChoice: (levelId: string, patch: VoyageChoice) => void
+  setRealChoice: (levelId: string, patch: RealOrbitChoice) => void
+  /** 10.1: heavy boosters (0, 2, 4, 6) in place of the standard ones. */
+  setHeavyBoosters: (n: number) => void
+  /** 8.3: the drag sail on Kite-7. */
+  setSail: (on: boolean) => void
 }
 
 /** The rendezvous fields of a flight plan (Act V). */
@@ -90,6 +99,7 @@ export const useDesign = create<DesignState>((set, get) => ({
   landingAlt: {},
   rendezvousPlan: {},
   voyageChoice: {},
+  realChoice: {},
 
   select: (selected) => set({ selected }),
   setViewMode: (viewMode) => set({ viewMode }),
@@ -137,6 +147,9 @@ export const useDesign = create<DesignState>((set, get) => ({
   setLandingAlt: (levelId, m) => set((s) => ({ landingAlt: { ...s.landingAlt, [levelId]: m } })),
   setRendezvousPlan: (levelId, patch) => set((s) => ({ rendezvousPlan: { ...s.rendezvousPlan, [levelId]: { ...s.rendezvousPlan[levelId], ...patch } } })),
   setVoyageChoice: (levelId, patch) => set((s) => ({ voyageChoice: { ...s.voyageChoice, [levelId]: { ...s.voyageChoice[levelId], ...patch } } })),
+  setRealChoice: (levelId, patch) => set((s) => ({ realChoice: { ...s.realChoice, [levelId]: { ...s.realChoice[levelId], ...patch } } })),
+  setHeavyBoosters: (n) => set((s) => ({ config: { ...s.config, heavyBoosters: n }, lastAutosize: null })),
+  setSail: (sail) => set((s) => ({ config: { ...s.config, sail } })),
 }))
 
 /** The flight-plan choices for a level (what the Launch view's session flies). */
@@ -148,6 +161,7 @@ export function planChoiceFor(
   landingAlt: Record<string, number> = useDesign.getState().landingAlt,
   rendezvousPlan: Record<string, RendezvousPlan> = useDesign.getState().rendezvousPlan,
   voyageChoice: Record<string, VoyageChoice> = useDesign.getState().voyageChoice,
+  realChoice: Record<string, RealOrbitChoice> = useDesign.getState().realChoice,
 ): FlightPlanChoice {
   const k = turnRatio[levelId]
   const d = phasingDays[levelId]
@@ -160,6 +174,7 @@ export function planChoiceFor(
     ...(h !== undefined && { landingAltM: h }),
     ...rendezvousPlan[levelId],
     ...voyageChoice[levelId],
+    ...realChoice[levelId],
   }
 }
 
@@ -172,9 +187,10 @@ export function usePlanChoice(): FlightPlanChoice {
   const landingAlt = useDesign((s) => s.landingAlt)
   const rendezvousPlan = useDesign((s) => s.rendezvousPlan)
   const voyageChoice = useDesign((s) => s.voyageChoice)
+  const realChoice = useDesign((s) => s.realChoice)
   return useMemo(
-    () => planChoiceFor(levelId, turnRatio, phasingDays, retroAt, landingAlt, rendezvousPlan, voyageChoice),
-    [levelId, turnRatio, phasingDays, retroAt, landingAlt, rendezvousPlan, voyageChoice],
+    () => planChoiceFor(levelId, turnRatio, phasingDays, retroAt, landingAlt, rendezvousPlan, voyageChoice, realChoice),
+    [levelId, turnRatio, phasingDays, retroAt, landingAlt, rendezvousPlan, voyageChoice, realChoice],
   )
 }
 
@@ -282,6 +298,8 @@ export function useDesignDerived(): DesignDerived {
     // A level with no Δv Need (a prediction) has no margin to speak of.
     const margin = need && need.total > 0 ? stats.margin : null
     // In orbit there is no weight to lift: any thrust will do.
+    // 10.1: thrust-to-weight at Gravis's gravity, not Earth's.
+    if (isHeavyGoal(level.goal)) stats.twr = heavyNumbers(config, level.goal.periapsisMinKm).twr
     const canFly = upperOnly || voyage ? stats.twr > 0 : stats.twr > 1
     let kick: KickCheck | null = null
     const burns = need?.burns

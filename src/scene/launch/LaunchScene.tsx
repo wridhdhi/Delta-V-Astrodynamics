@@ -23,6 +23,8 @@ import { Smoke } from './Smoke'
 import { GridLabels } from './GridLabels'
 import { Trajectories } from './Trajectories'
 import { VoyageScene } from './VoyageScene'
+import { HeavyScene } from './HeavyScene'
+import { RealOrbitCues } from './RealOrbitCues'
 import { behindPlanet, PIP, RENDER_OVERLAY, RENDER_PIP, resetCameraRotation, USER_EL_MAX, view } from './view'
 
 /** Scroll-to-zoom sensitivity (zoom stops per wheel pixel). */
@@ -42,7 +44,10 @@ export function LaunchScene() {
   useDragRotate()
   // Act VI: a voyage is drawn about whichever body holds it (VoyageScene); every other level keeps the Earth view.
   const voyage = useFlight((s) => Boolean(s.session?.level.voyage))
+  // 10.1: a launch from another body (Gravis) is drawn about it, the stack in an inset.
+  const otherBody = useFlight((s) => Boolean(s.session?.level.body && s.session.level.body !== 'earth'))
   if (voyage) return <VoyageScene />
+  if (otherBody) return <HeavyScene />
   return (
     <>
       <Sky />
@@ -51,6 +56,7 @@ export function LaunchScene() {
       <Planet />
       <Trajectories />
       <RendezvousLines />
+      <RealOrbitCues />
       <GridLabels />
       <Hud renderPriority={RENDER_OVERLAY}>
         <OverlayLights />

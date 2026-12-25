@@ -9,6 +9,7 @@ import { clayMaterial, fuelMaterials, hardwareMaterial, panelMaterial } from '..
 import { DIM } from '../rocketGeometry'
 import {
   boosterAngles,
+  boosterX,
   CAPSULE_H,
   CAPSULE_R,
   canopyGeometry,
@@ -85,7 +86,12 @@ const finGeometry = () => new THREE.BoxGeometry(0.17, 0.13, 0.018).translate(0.0
  */
 export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, ref) {
   const session = useFlight((s) => s.session)
-  const n = session?.config.boosterCount ?? 0
+  // 10.1: heavy boosters fly in place of the standard ones.
+  const heavyN = session?.config.heavyBoosters ?? 0
+  const heavy = heavyN > 0
+  const n = heavy ? heavyN : (session?.config.boosterCount ?? 0)
+  // 8.3: Kite-7's drag sail.
+  const sailFitted = session?.config.sail === true
   const kickFitted = Boolean(session?.spec.kick)
   const lift = satLift(kickFitted)
   const capsule = session?.config.payloadId === 'capsule'
@@ -290,6 +296,7 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
               <mesh geometry={geoms.satPanels()} material={panelMaterial} />
               {rcsFitted && <mesh geometry={geo('fl-rcs-quads', rcsQuadsGeometry)} material={hardwareMaterial} />}
               {dockFitted && <mesh geometry={geo('fl-dock-port', dockPortGeometry)} material={hardwareMaterial} />}
+              {sailFitted && <mesh geometry={geoms.sail()} material={canopyMaterial} />}
             </>
           )}
           <mesh ref={satFlame} geometry={geoms.flame()} material={flameMaterial} position={[0, DIM.sat.y0, 0]} renderOrder={3} visible={false} />
@@ -304,17 +311,17 @@ export const RocketModel = forwardRef<THREE.Group>(function RocketModel(_props, 
         {/* Boosters */}
         {n > 0 && (
           <group ref={boosters} key={n}>
-            <mesh geometry={geoms.boosterShells(n)} material={flightShell} renderOrder={1} />
-            <mesh geometry={geoms.boosterShells(n, HULL_GROW)} material={outlineMaterial} renderOrder={2} />
-            <mesh ref={bFuel} geometry={geoms.boosterFuel(n)} material={fuelMaterials.boosters} position={fuelY(DIM.booster.fuelY0)} />
-            <mesh geometry={geoms.boosterBells(n)} material={hardwareMaterial} />
+            <mesh geometry={geoms.boosterShells(n, 1, heavy)} material={flightShell} renderOrder={1} />
+            <mesh geometry={geoms.boosterShells(n, HULL_GROW, heavy)} material={outlineMaterial} renderOrder={2} />
+            <mesh ref={bFuel} geometry={geoms.boosterFuel(n, heavy)} material={fuelMaterials.boosters} position={fuelY(DIM.booster.fuelY0)} />
+            <mesh geometry={geoms.boosterBells(n, heavy)} material={hardwareMaterial} />
             <group ref={bFlames}>
               {boosterAngles(n).map((a) => (
                 <mesh
                   key={a}
                   geometry={geoms.flame()}
                   material={flameMaterial}
-                  position={[Math.cos(a) * DIM.booster.x, 0, Math.sin(a) * DIM.booster.x]}
+                  position={[Math.cos(a) * boosterX(heavy), 0, Math.sin(a) * boosterX(heavy)]}
                   renderOrder={3}
                 />
               ))}

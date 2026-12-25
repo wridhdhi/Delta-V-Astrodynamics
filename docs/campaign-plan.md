@@ -111,9 +111,14 @@ ascent left.
 - **7.4 Ride Home.** Lunar ascent stage to rendezvous with an orbiter (Act V skills, 1.62 m/s² gravity).
 
 ### VIII · Real Orbits (perturbations)
-- **8.1 Sun-Sync.** J₂ node drift: choose i so that Ω̇ = 0.9856°/day (≈ 97.4° at 600 km).
+- **8.1 Sun-Sync.** J₂ node drift: choose i so that Ω̇ = 0.9856°/day (97.79° at 600 km).
 - **8.2 Molniya.** 63.4° freezes ω. Any other inclination lets apogee drift off the target hemisphere.
 - **8.3 Decay.** Drag lifetime and the solar-activity spread. Deploy the drag sail to reenter within 25 years.
+- **As built (M13, 2026-12-25).** Goals are judged on mean elements: `src/sim/meanElements.ts` averages the osculating state over one revolution (numerically, under J₂) and maps mean to osculating for the start states. J₂ rails (`J2Rails`, secular Ω̇, ω̇, Ṁ on the mean orbit) carry warp to 10,000,000×; `src/sim/decayRails.ts` integrates the mean a and e under J₂ plus the thermosphere and the solar cycle (Heun) at 315,576,000× (10 years a second). The levels' planners, burns, watches and verdicts are in `src/game/realOrbits.ts` (hooked into the session as the rendezvous flight is), the HUD and Debrief rows in `src/game/realHud.ts`. The orbit view draws, from the mean orbit, the ascending node and the Sun's right ascension (8.1) or the line through the mean perigee (8.2), so the drift shows at warp (`scene/launch/RealOrbitCues.tsx`, 2 draw calls); above one revolution per ~6 frames the flown path gives way to the current orbit. 60 fps, 11–30 draw calls.
+  - 8.1: starts at 600 km, i 97.0°, LTAN 10:30. One plane change at the node (finite, closed loop, cut on velocity-to-gain), then a 365-day watch of the node rate. At 97.79°: mean i 97.790°, mean altitude 599.7 km, node 0.9861°/day, LTAN 10:30 → 10:31, Δv 104.5 m/s (ideal 104.1), ★★★. The default 97.0° fails: node-drift (0.886°/day, −145 min/yr).
+  - 8.2: starts at 600 km, i 62.0°. Two burns: plane change at the node, then the apogee raise at u = 270° (the planner aims the osculating apogee so the mean a lands on 26,562 km: osculating − mean a ≈ −126 km). At 63.435°: mean a 26,561.8 km, perigee 602 km, ω 270.78°, drift 0.148°/yr over 5 years, Δv 2,590 m/s (ideal 2,583), ★★★ (< 0.2°/yr). The default 62.0° fails: perigee-drift (≈ 6.2°/yr).
+  - 8.3: Kite-7 (150 kg, 1 m²) at 750 km, 98.39°, from the solar minimum. Bare: 111 years (110.5 from the maximum), the 25-year ceiling 633 km. With the drag sail (10 m², 20 kg, B = 0.142 m²/kg): 11.3 years (11.3 from the maximum), ceiling 812 km. The player answers the ceiling with the sail (★★★ within 25 km). Flown with the sail: re-entry after 11.3 years, ★★★; bare: lifetime fail at 25 years.
+  - Simplifications: J₂ only (no J₃, no lunisolar terms, which in reality also move a Molniya's ω); one-revolution numeric averaging, not Brouwer theory; the Sun's right ascension moves at the mean rate (no equation of time); drag acts on the mean a and e only (no along-track phase); the solar cycle is a fixed 11-year sine in F10.7 and Ap; 8.2 is two burns, not a launch; Kite-7's sail is drawn smaller than to scale.
 
 ### IX · Three Bodies (CR3BP)
 - **9.1 L1.** Jacobi constant and zero-velocity curves: the energy needed to reach L1.
@@ -122,6 +127,9 @@ ascent left.
 
 ### X · Other Stars
 - **10.1 Heavy World.** 2.5 g surface: the base stack cannot lift off. Six heavy boosters and the rocket equation's tyranny.
+  - **As built (M15 part, 2026-12-25).** Flown at Gravis, a 1.4 g world (2.10 M⊕, 1.224 R⊕, 24 h day, Earth's air with its scale height shrunk to 5.14 km): body `gravis` in `src/sim/bodies.ts`, level data in `src/game/levels/act10.json` (act X), flight and guidance in `src/game/heavy.ts`. The 2.5 g world stays the cautionary case in the planner: the same six-booster stack reaches 13% of orbital speed there. `VehicleConfig.heavyBoosters` (0, 2, 4 or 6; 54.4 t each, 2.59 MN) flies in place of the standard boosters (`boosterCount` keeps its meaning). The planner shows TWR at 1.4 g, the stack's vacuum Δv, the circular speed, and a planar point-mass model (kick angle and losses). The Launch view is drawn about Gravis at true scale (Act VI layers), the stack in an inset tilted against the local vertical.
+  - Measured: base stack TWR 0.99 at 1.4 g; with six heavies 2.33. Six heavies and a hydrolox Stage 2: periapsis 121 km, apoapsis 552 km, 1,996 kg of Stage 2 propellant left (the model says 2,254 kg), losses 2.57 / 0.10 / 0.15 km/s, ★★★ (≥ 1.5 t). Four heavies: 826 kg left, ★★. Six heavies with the kerolox Stage 2: falls back (periapsis −524 km). The base stack, or four standard boosters: breaks up below 66 km.
+  - Deviations: the base stack, at TWR 0.99, does lift off once it has burned some propellant, then breaks up (the plan said "cannot lift off"; the test accepts any failure below 100 km); ★★★ is 1.5 t, not 2 t, as flown; a hydrolox Stage 2 is needed (kerolox loses the model's 106 kg margin to steering); the guidance keeps Stage 2's pitch at or above the horizon, caps the kick at 19° (21° and up breaks the stack up at max q) and holds the air-relative velocity while q > 2 kPa.
 - **10.2 Two Suns.** Circumbinary orbit under full n-body gravity. Which orbits stay stable?
 - **10.3 Open Galaxy.** Sandbox with the fusion drive.
 
@@ -158,6 +166,6 @@ a browser pass at 1440 × 900 (60 fps, < 150 draw calls).
 | M10a–d ✓ | Act V: second vehicle, LVLH, RCS translation, Lambert, Kalman, docking. |
 | M11a–d ✓ | Act VI: body abstraction, patched conics, heliocentric view, ion spirals. Levels 6.1–6.4. |
 | M12a–d | Act VII: Moon, Mars, Titan descent; lunar ascent. |
-| M13 | Act VIII perturbations. |
+| M13 ✓ | Act VIII perturbations: mean elements, J₂ rails to 10,000,000×, decay rails at 10 years a second, the drag sail. Levels 8.1–8.3. |
 | M14 | Act IX CR3BP. |
-| M15 | Act X n-body and the sandbox. |
+| M15 (part) | Act X n-body and the sandbox. Done: 10.1 Heavy World (Gravis, heavy boosters). |

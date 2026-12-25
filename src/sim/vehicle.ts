@@ -7,7 +7,7 @@
  */
 import { BOOSTER } from './booster'
 import { G0 } from './constants'
-import { CD, ENGINES, PAYLOADS, SLOTS, type EngineId, type EngineSpec, type PayloadId } from './parts'
+import { CD, ENGINES, HEAVY_SOLID, PAYLOADS, SLOTS, type EngineId, type EngineSpec, type PayloadId } from './parts'
 import { DOCK, RCS } from './rcs'
 
 export type StageId = 'boosters' | 's1' | 's2' | 'kick' | 'sat'
@@ -44,6 +44,14 @@ export interface VehicleConfig {
    * load 0..1. It flies in the kick motor's place (stage id 'kick'); a level fits one or the other.
    */
   departure?: { engineId: 'hydrolox' | 'nuclear'; fuelFraction: number }
+  /**
+   * Heavy strap-on solids (Act X · 10.1), 2, 4 or 6 of them, in place of the standard boosters:
+   * while any are fitted they are the boosters stage and `boosterCount` (the standard ones) is
+   * ignored (levelConfig sets it to 0). Absent or 0: none.
+   */
+  heavyBoosters?: number
+  /** The drag sail on the payload (Act VIII · 8.3): 10 m², 20 kg, stowed until deployed. Its mass rides on the payload. */
+  sail?: boolean
 }
 
 export const DEFAULT_VEHICLE: VehicleConfig = {
@@ -114,10 +122,11 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
   const s1Eng = ENGINES[config.s1.engineId]
   const s2Eng = ENGINES[config.s2.engineId]
   const n = config.boosterCount
+  const heavy = config.heavyBoosters ?? 0
   return {
     config,
     payloadName: PAYLOADS[config.payloadId].name,
-    payloadMass: PAYLOADS[config.payloadId].mass + (config.rcs ? RCS.dryMass : 0) + (config.dock ? DOCK.mass : 0),
+    payloadMass: PAYLOADS[config.payloadId].mass + (config.rcs ? RCS.dryMass : 0) + (config.dock ? DOCK.mass : 0) + (config.sail ? SAIL_MASS : 0),
     fairingMass: SLOTS.fairing.mass,
     coreCdA: CD * discArea(SLOTS.s1.diameter),
     s1: makeStage('s1', s1Eng, SLOTS.s1.engineCount, SLOTS.s1.tankDry + (config.legs ? BOOSTER.legsMass : 0),
@@ -125,7 +134,10 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
     s2: makeStage('s2', s2Eng, SLOTS.s2.engineCount, SLOTS.s2.tankDry,
       SLOTS.s2.tankCapacity * clamp01(config.s2.fuelFraction), SLOTS.s2.tankCapacity, 0),
     boosters:
-      n > 0
+      heavy > 0
+        ? makeStage('boosters', HEAVY_SOLID, heavy, SLOTS.heavyBooster.casingDry * heavy,
+            SLOTS.heavyBooster.fuel * heavy, SLOTS.heavyBooster.fuel * heavy, heavy * CD * discArea(SLOTS.heavyBooster.diameter))
+        : n > 0
         ? makeStage('boosters', ENGINES.solid, n, SLOTS.booster.casingDry * n,
             SLOTS.booster.fuel * n, SLOTS.booster.fuel * n, n * CD * discArea(SLOTS.booster.diameter))
         : null,
@@ -273,3 +285,6 @@ export function liftoffTWR(spec: VehicleSpec): number {
   const thrust = slThrust(spec.boosters) + slThrust(spec.s1)
   return thrust / (stackMass(stackFromSpec(spec)) * G0)
 }
+
+/** The drag sail's mass, kg (Act VIII; perturbations.ts DRAG_SAIL). */
+export const SAIL_MASS = 20

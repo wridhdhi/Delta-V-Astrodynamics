@@ -25,6 +25,7 @@ import { ispAt } from './atmosphere'
 import { airTop, BODIES, EARTH_ATMOSPHERE, type AtmosphereModel, type Body, type BodyId } from './bodies'
 import { propagateConic, timeToRadius } from './conics'
 import { shiftFrame, soiSafeStep, soiTransition, type PatchedOptions } from './patched'
+import type { RailsPropagator } from './meanElements'
 import type { Perturbation } from './perturbations'
 import {
   CAPSULE,
@@ -52,7 +53,7 @@ import {
 } from './constants'
 import { RK4 } from './integrator'
 import { LOW_THRUST_ACCEL, lowThrustStep, stepPointMass } from './lowThrust'
-import { boosterAnglesFor, LAYOUT, liquidHeight, liquidRange, TANK_IDS, tankLength, type TankId } from './layout'
+import { boosterAnglesFor, boosterLayoutFor, LAYOUT, liquidHeight, liquidRange, TANK_IDS, tankLength, type TankId } from './layout'
 import { circularSpeed, elementsFromState, launchAzimuth, propagateKepler, timeOfFlight, type OrbitElements } from './orbit'
 import { CD } from './parts'
 import { RCS, RCS_AXIS_FORCE } from './rcs'
@@ -988,7 +989,25 @@ export class Simulation {
     if (this.altitude < this.airTop) return this.capsuleMode() || this.boosterMode() ? MAX_WARP_VACUUM : MAX_WARP_ATMOSPHERE
     // Between bodies: months of coasting on rails; a low-thrust burn integrated under warp.
     if (this.patched) return this.canBurnOnRails() ? MAX_WARP_LOW_THRUST : this.canCoastOnRails() ? MAX_WARP_VOYAGE : MAX_WARP_VACUUM
-    return this.canCoastOnRails() ? MAX_WARP_COAST : MAX_WARP_VACUUM
+    if (!this.canCoastOnRails()) return MAX_WARP_VACUUM
+    // Act VIII: rails that carry a perturbation (J₂, drag decay) set their own limit.
+    return this.railsPropagator()?.maxWarp ?? MAX_WARP_COAST
+  }
+
+  /** Strap-on boosters on the core: the standard ones' count, or the heavy ones' (Act X). */
+  private get boosterCount(): number {
+    return this.spec.boosters?.engineCount ?? 0
+  }
+
+  /** Where the boosters sit and how big they are (the heavy ones are wider, Act X). */
+  private get boosterLayout() {
+    return boosterLayoutFor(this.spec.config)
+  }
+
+  /** Act VIII: the rails of an active perturbation that brings its own (null: Kepler rails). */
+  railsPropagator(): RailsPropagator | null {
+    for (const p of this.perturbations) if (p.rails) return p.rails
+    return null
   }
 
   /** The capsule flies on its own (Act IV): no Stage 1 or 2 under it (its retro pack may still be on). */
@@ -1030,8 +1049,9 @@ export class Simulation {
     if (s.landed || s.crashed || s.aborted || s.ullage) return false
     if (STAGE_IDS.some((id) => this.isBurning(id))) return false
     if (this.translating()) return false
-    // The rails know only the central body's pull: a perturbation that matters keeps the sim stepped.
-    if (this.perturbations.some((p) => !p.railsSafe)) return false
+    // The rails know only the central body's pull: a perturbation that matters keeps the sim stepped
+    // (unless it brings rails of its own, Act VIII).
+    if (this.perturbations.some((p) => !p.railsSafe && !p.rails)) return false
     // Patched conics: any conic (an escape, an approach) rides the rails, stopping short of the air or the ground.
     if (this.patched) return this.elements().peAlt > this.airTop || this.timeToAir() > 1
     // A capsule coming down rides the rails as far as the top of the air (coastOnRails stops there),
@@ -1059,7 +1079,14 @@ export class Simulation {
     dt = Math.min(dt, this.timeToAir() - 1)
     if (!(dt > 0)) return false
     const r = vec3(), v = vec3()
-    if (!propagateKepler(s.r, s.v, dt, this.env.mu, r, v)) return false
+    const pr = this.railsPropagator()
+    if (pr) {
+      // Act VIII: along the averaged motion (J₂ mean elements, drag decay), stopping above the air.
+      r[0] = s.r[0]; r[1] = s.r[1]; r[2] = s.r[2]
+      v[0] = s.v[0]; v[1] = s.v[1]; v[2] = s.v[2]
+      dt = pr.propagate(r, v, s.t, dt, this.radius + this.airTop + RAILS_AIR_MARGIN)
+      if (!(dt > 0)) return false
+    } else if (!propagateKepler(s.r, s.v, dt, this.env.mu, r, v)) return false
     s.r = r
     s.v = v
     for (const d of s.debris) {
@@ -1475,12 +1502,12 @@ export class Simulation {
     const st = s.stages.boosters
     const spec = this.spec.boosters
     if (!st.attached || !spec || s.crashed) return false
-    const n = this.spec.config.boosterCount
+    const n = this.boosterCount
     const each = (spec.dryMass + st.fuel) / n
     const fuelEach = st.fuel / n
     for (const a of boosterAnglesFor(n)) {
       const out = this.bodyToInertial([Math.cos(a), 0, Math.sin(a)])
-      this.spawnDebris('booster', a, each, fuelEach, CD * Math.PI * LAYOUT.booster.r ** 2, out, 3, [0.05 * Math.sin(a), 0, -0.35 * Math.cos(a)])
+      this.spawnDebris('booster', a, each, fuelEach, CD * Math.PI * this.boosterLayout.r ** 2, out, 3, [0.05 * Math.sin(a), 0, -0.35 * Math.cos(a)])
     }
     st.attached = false
     this.emit('booster-sep')
@@ -2080,18 +2107,19 @@ export class Simulation {
       const b = s.stages.boosters
       const bs = this.spec.boosters
       if (b.attached && bs) {
-        const n = this.spec.config.boosterCount
-        const sh = L.booster.shell
-        const gr = L.booster.grain
+        const LB = this.boosterLayout
+        const n = this.boosterCount
+        const sh = LB.shell
+        const gr = LB.grain
         for (const ang of boosterAnglesFor(n)) {
-          const ox = Math.cos(ang) * L.booster.offset, oz = Math.sin(ang) * L.booster.offset
-          add(bs.dryMass / n, (sh[0] + sh[1]) / 2, sh[1] - sh[0], L.booster.r, ox, oz)
-          add(b.fuel / n, (gr[0] + gr[1]) / 2, gr[1] - gr[0], L.booster.r, ox, oz)
+          const ox = Math.cos(ang) * LB.offset, oz = Math.sin(ang) * LB.offset
+          add(bs.dryMass / n, (sh[0] + sh[1]) / 2, sh[1] - sh[0], LB.r, ox, oz)
+          add(b.fuel / n, (gr[0] + gr[1]) / 2, gr[1] - gr[0], LB.r, ox, oz)
         }
         cdA += bs.cdA
         for (let i = 0; i < STRIPS_BOOSTER; i++) {
           const len = (sh[1] - sh[0]) / STRIPS_BOOSTER
-          strips.push({ x: sh[0] + len * (i + 0.5), w: 2 * L.booster.r * n, len })
+          strips.push({ x: sh[0] + len * (i + 0.5), w: 2 * LB.r * n, len })
         }
       }
     }
@@ -2128,7 +2156,7 @@ export class Simulation {
       sBase:
         Math.PI * (narrow ? L.payload.r : L.core.r) ** 2 +
         (!s.payloadDeployed && s.stages.boosters.attached && this.spec.boosters
-          ? this.spec.config.boosterCount * Math.PI * L.booster.r ** 2
+          ? this.boosterCount * Math.PI * this.boosterLayout.r ** 2
           : 0),
       noseCp: top - 0.466 * noseLen,
       strips,
@@ -2314,7 +2342,7 @@ export class Simulation {
   private boosterLoads(T: number, cg: number, F: Vec3, Tq: Vec3) {
     F[0] = F[1] = F[2] = 0
     Tq[0] = Tq[1] = Tq[2] = 0
-    const n = this.spec.config.boosterCount
+    const n = this.boosterCount
     if (T <= 0 || n <= 0) return
     const cant = this.idealBoosters ? 0 : SOLID_MISALIGN
     const imbalance = this.idealBoosters ? 0 : SOLID_IMBALANCE
@@ -2324,7 +2352,7 @@ export class Simulation {
     for (const ang of boosterAnglesFor(n)) {
       // The cosine pattern sums to zero round a symmetric set: the total is unchanged.
       const Ti = (T / n) * (1 + imbalance * Math.cos(ang))
-      const ox = Math.cos(ang) * LAYOUT.booster.offset, oz = Math.sin(ang) * LAYOUT.booster.offset
+      const ox = Math.cos(ang) * this.boosterLayout.offset, oz = Math.sin(ang) * this.boosterLayout.offset
       const fx = Ti * sd * dx, fy = Ti * cd, fz = Ti * sd * dz
       F[0] += fx; F[1] += fy; F[2] += fz
       // τ = r × f, r = (ox, ry, oz)
@@ -2734,7 +2762,7 @@ export class Simulation {
     const tumble = (k: number): Vec3 => [(Math.random() - 0.5) * k, (Math.random() - 0.5) * k * 0.3, (Math.random() - 0.5) * k]
     const bs = this.spec.boosters
     if (s.stages.boosters.attached && bs) {
-      const n = this.spec.config.boosterCount
+      const n = this.boosterCount
       for (const a of boosterAnglesFor(n)) {
         const outDir = this.bodyToInertial([Math.cos(a), 0, Math.sin(a)])
         const f = s.stages.boosters.fuel / n
