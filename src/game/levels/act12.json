@@ -205,6 +205,166 @@
         "max": 500,
         "label": "1.5 t or more of Stage 2 propellant left"
       }
+    },
+    {
+      "id": "12.4",
+      "name": "Binary Hop",
+      "brief": "Two suns, three planets on the chart, and only some orbits that last.",
+      "text": "Tandem is a K dwarf with a red-dwarf companion 10 AU out (e = 0.2). The tug waits 20° behind Tandem b, 2 AU from A. The survey lists two more planets: c at 1.4 AU and d at 3.2 AU, never confirmed. Holman and Wiegert put the edge of stable orbits about A at 0.254 of the stars’ separation; the scan of this pair keeps every orbit out to 0.24 a_b. Pick a target and a time of flight in the Design view: the arc is Lambert about A alone, corrections fly B too. Reach the station 20° behind the planet and hold it for one binary period (29 years).",
+      "goal": {
+        "type": "stype-orbit",
+        "radiusTol": 0.05,
+        "eMax": 0.15,
+        "slackDays": 30,
+        "holdPeriods": 1
+      },
+      "binaryHop": {
+        "system": {
+          "name": "Tandem",
+          "aAu": 10,
+          "e": 0.2,
+          "meanAnomalyDeg": 180
+        },
+        "planets": [
+          {
+            "id": "b",
+            "name": "Tandem b",
+            "ab": 0.2,
+            "phaseDeg": 0,
+            "massEarth": 1.6
+          },
+          {
+            "id": "c",
+            "name": "Tandem c",
+            "ab": 0.14,
+            "phaseDeg": -74,
+            "massEarth": 2.1
+          },
+          {
+            "id": "d",
+            "name": "Tandem d",
+            "ab": 0.32,
+            "phaseDeg": 48,
+            "massEarth": 3,
+            "candidate": true
+          }
+        ],
+        "start": {
+          "planet": "b",
+          "trailDeg": 20
+        },
+        "targets": [
+          "d",
+          "c"
+        ],
+        "tof": {
+          "minDays": 200,
+          "maxDays": 1200,
+          "stepDays": 10,
+          "defaultDays": 860
+        },
+        "stability": {
+          "periods": 300,
+          "phases": 8,
+          "rows": [
+            [
+              0.1,
+              1
+            ],
+            [
+              0.12,
+              1
+            ],
+            [
+              0.14,
+              1
+            ],
+            [
+              0.16,
+              1
+            ],
+            [
+              0.18,
+              1
+            ],
+            [
+              0.2,
+              1
+            ],
+            [
+              0.22,
+              1
+            ],
+            [
+              0.24,
+              1
+            ],
+            [
+              0.26,
+              0.75
+            ],
+            [
+              0.28,
+              0.25
+            ],
+            [
+              0.3,
+              0.25
+            ],
+            [
+              0.32,
+              0
+            ],
+            [
+              0.34,
+              0
+            ],
+            [
+              0.36,
+              0
+            ],
+            [
+              0.38,
+              0
+            ],
+            [
+              0.4,
+              0
+            ]
+          ]
+        }
+      },
+      "build": {
+        "payloads": [
+          "smallsat",
+          "cubesats",
+          "probe"
+        ],
+        "deliveries": [
+          "tug"
+        ],
+        "boosters": []
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 0.3,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": true,
+        "autoStage": false,
+        "circularize": false
+      },
+      "breakpoints": [
+        "departure-cutoff",
+        "departure-cutoff",
+        "departure-cutoff",
+        "departure-cutoff",
+        "departure-cutoff"
+      ],
+      "precision": {
+        "metric": "dvOverBestPct",
+        "max": 10,
+        "label": "Δv within 10% of the planner’s best"
+      }
     }
   ]
 }

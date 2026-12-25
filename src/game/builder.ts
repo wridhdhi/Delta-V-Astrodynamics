@@ -84,6 +84,14 @@ export function startRows(level: LevelMeta): { label: string; value: string }[] 
     return rows
   }
   if (level.nbody) return [{ label: 'Start', value: `about ${level.nbody.system.name} (the level's own orbit)` }]
+  if (level.binaryHop) {
+    const h = level.binaryHop
+    const s = h.planets.find((p) => p.id === h.start.planet)!
+    return [
+      { label: 'Start', value: `${h.start.trailDeg}° behind ${s.name}, about ${BODIES.tandem.name}` },
+      { label: 'Stars', value: `${h.system.name} A and B, ${h.system.aAu} AU apart (e ${h.system.e})` },
+    ]
+  }
   if (level.threeBody) return [{ label: 'Start', value: 'Earth–Moon space (the level\'s own orbit)' }]
   if (level.lander) return [{ label: 'Start', value: `at ${BODIES[level.lander.body].name}, on the lander` }]
   const s = level.start

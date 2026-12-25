@@ -32,6 +32,7 @@ import type { BodyId } from '@/sim/bodies'
 import act7 from './levels/act7.json'
 import { isLanderGoal, validateLander, type LanderChoice, type LanderGoal, type LanderSpecData } from './lander'
 import { fieldNeed, isFieldGoal, validateField, type FieldChoice, type FieldGoal } from './fieldFlight'
+import type { BinaryHopSpec } from './binaryHop'
 import type { NBodySpec } from './nbodyLevel'
 import type { ThreeBodySpec } from './threeBody'
 import { buildConfig, validateBuild, type BuildSpec } from './buildSpec'
@@ -418,6 +419,8 @@ export interface LevelMeta {
   threeBody?: ThreeBodySpec
   /** Act X: a flight under n-body gravity (see nbodyLevel.ts). */
   nbody?: NBodySpec
+  /** Act XII · 12.4: planet to planet about one star of a binary (binaryHop.ts). */
+  binaryHop?: BinaryHopSpec
   /** The guided builder: the payloads, deliveries, strap-ons and engines the player picks from (see builder.ts). */
   build?: BuildSpec
   /** The full propellant feed model (sim/fluid.ts): starvation, residuals, baffles. Absent: classic. */

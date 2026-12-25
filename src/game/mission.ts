@@ -407,6 +407,10 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'Unstable orbit',
     text: 'The orbit did not hold: each swing of the two stars kicked it, the kicks added up, and its eccentricity passed the limit. Around a binary only orbits beyond the critical radius (about the Holman–Wiegert radius) keep their shape.',
   },
+  'stype-unstable': {
+    title: 'No orbit holds here',
+    text: 'The orbit about the star did not hold: each pass of the companion star kicked it, the kicks added up, and its eccentricity passed the limit (or it came loose). About one star of a binary only orbits inside the critical radius keep their shape: about a quarter of the stars’ separation for this pair (Holman and Wiegert). A planet listed out there cannot last either.',
+  },
   'star-impact': {
     title: 'Into a star',
     text: 'The probe passed inside a star.',

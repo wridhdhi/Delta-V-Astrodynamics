@@ -126,3 +126,14 @@ export const WIDDERSHINS: WorldBody = (() => {
   const w = rockyWorld(1.0, 0.325, { id: 'widdershins', name: 'Widdershins', dayHours: WIDDERSHINS_DAY_HOURS })
   return { ...w, rotationRate: -w.rotationRate }
 })()
+
+/**
+ * 46 Binary Hop: Tandem, a K dwarf with an M dwarf companion 10 AU out
+ * (e = 0.2), the class of γ Cephei and HD 41004, whose planets orbit one star
+ * of the pair (S-type). A is a K1V of the class of ε Eridani, B an M2V of the
+ * class of Lalande 21185; luminosities from Stefan–Boltzmann. The mass ratio
+ * q = 0.40 / 1.20 = 1/3 sets the stability limit about A: Holman & Wiegert's
+ * fit gives 0.254 a_b, the 300-period scan stored with 12.4 0.24.
+ */
+export const TANDEM_A: StarData = starData({ id: 'tandem', name: 'Tandem A', spectral: 'K1V', massSuns: 0.8, radiusSuns: 0.76, teffK: 5_100 })
+export const TANDEM_B: StarData = starData({ id: 'tandemB', name: 'Tandem B', spectral: 'M2V', massSuns: 0.4, radiusSuns: 0.4, teffK: 3_550 })

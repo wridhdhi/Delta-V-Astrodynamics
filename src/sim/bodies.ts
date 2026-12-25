@@ -27,10 +27,10 @@
 import { ATMOSPHERE_TOP, DEG, MU, OMEGA_EARTH, R_EARTH } from './constants'
 import { density as earthDensity, pressureRatio as earthPressureRatio, speedOfSound as earthSpeedOfSound, temperature as earthTemperature } from './atmosphere'
 import { HEAVY_WORLD, type WorldBody } from './heavyWorld'
-import { ASH_ORBIT, ASH_WORLD, CINDER, EMBER_ORBIT, EMBER_WORLD, FLINT_ORBIT, FLINT_WORLD, WIDDERSHINS, type PlanetOrbitData } from './otherSunsBodies'
+import { ASH_ORBIT, ASH_WORLD, CINDER, EMBER_ORBIT, EMBER_WORLD, FLINT_ORBIT, FLINT_WORLD, TANDEM_A, WIDDERSHINS, type PlanetOrbitData } from './otherSunsBodies'
 import type { Vec3 } from './vec3'
 
-export type BodyId = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | 'jupiter' | 'europa' | 'saturn' | 'titan' | 'gravis' | 'cinder' | 'flint' | 'ember' | 'ash' | 'widdershins'
+export type BodyId = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | 'jupiter' | 'europa' | 'saturn' | 'titan' | 'gravis' | 'cinder' | 'flint' | 'ember' | 'ash' | 'widdershins' | 'tandem'
 
 /**
  * An atmosphere by altitude above the body's radius (m). Pressure ratio is
@@ -243,6 +243,11 @@ export const BODIES: Record<BodyId, Body> = {
       temperature: 288.15, gamma: 1.4, gasConstant: 287.05,
     }),
     j2: 0, soi: Infinity, parent: null, orbit: null, color: '#7FA6B8',
+  },
+  // 46 Binary Hop (binaryHop.ts): star A of Tandem, the centre the flight works about (its companion B is in the n-body field).
+  tandem: {
+    id: 'tandem', name: TANDEM_A.name, mu: TANDEM_A.mu, radius: TANDEM_A.radius, rotationRate: (2 * Math.PI) / (30 * 86_400),
+    atmosphere: null, j2: 0, soi: Infinity, parent: null, orbit: null, color: '#F5A524', star: true,
   },
 }
 
