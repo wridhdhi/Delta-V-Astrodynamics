@@ -416,6 +416,8 @@ export interface LevelMeta {
   threeBody?: ThreeBodySpec
   /** Act X: a flight under n-body gravity (see nbodyLevel.ts). */
   nbody?: NBodySpec
+  /** The full propellant feed model (sim/fluid.ts): starvation, residuals, baffles. Absent: classic. */
+  fluid?: 'full'
 }
 
 /** A level on the map that is not playable yet. */
@@ -520,6 +522,8 @@ const RAIL_EVENTS: SimEventType[] = [
   'backshell-sep',
   'descent-engine',
   'insertion',
+  'ullage',
+  'starve',
 ]
 
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
@@ -629,6 +633,7 @@ export function validateLevel(raw: unknown, siteIds: ReadonlySet<string>, act: A
     if (rs.fill !== undefined && !(num(rs.fill) && rs.fill > 0 && rs.fill <= 1)) fail('retro.fill')
   }
   if (l.hardware?.includes('retro') && (!l.hardware.includes('capsule') || l.hardware.includes('kick'))) fail('the retro pack sits on the capsule, in the kick motor\'s place')
+  if (l.fluid !== undefined && l.fluid !== 'full') fail('fluid')
   return l
 }
 

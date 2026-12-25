@@ -317,6 +317,8 @@ export const RAIL_LABELS: Partial<Record<SimEventType, string>> = {
   'backshell-sep': 'Backshell sep',
   'descent-engine': 'Engine on',
   insertion: 'Insertion',
+  ullage: 'Ullage',
+  starve: 'Starved',
 }
 
 /** A level's rail from its event list: a repeated type becomes its 2nd, 3rd … occurrence ("SECO 2"). */
@@ -541,6 +543,7 @@ export class FlightSession {
       ...(level.body && { body: level.body }),
       ...(level.lander && { body: level.lander.body, padLatitudeDeg: 0 }),
       ...field?.sim,
+      ...(level.fluid && { fluid: level.fluid }),
     })
     this.planChoice = { ...opts.plan }
     this.needTotal = levelNeed(level, this.site, this.planChoice).total
@@ -1166,7 +1169,7 @@ export class FlightSession {
         // Lit too high it stopped in mid-air and fell; lit too low (or not at all, or dry) it hit.
         if (s.failure === 'breakup') return this.finish('fail', 'breakup')
         if (b.stoppedAlt !== null) return this.finish('fail', 'stopped-high')
-        if (s.stages.s1.fuel <= 0) return this.finish('fail', 'fuel')
+        if (s.stages.s1.fuel <= sim.residual('s1')) return this.finish('fail', 'fuel')
         return this.finish('fail', b.landingAlt === null ? 'impact' : 'crash-landing')
       }
       if (s.aborted) return this.finish('fail', 'abort')
@@ -1482,7 +1485,7 @@ export class FlightSession {
     if (b.landed) return { label: 'on the pad', enabled: false }
     if (b.burn) return { label: 'cut engines', enabled: true }
     const falling = dot3(this.sim.relativeVelocity(), s.r) < 0
-    return { label: 'light landing burn', enabled: falling && s.stages.s1.fuel > 0 }
+    return { label: 'light landing burn', enabled: falling && s.stages.s1.fuel > this.sim.residual('s1') }
   }
 
   /** What Space does on the capsule: fire the retro pack, drop it, then the canopies. */
