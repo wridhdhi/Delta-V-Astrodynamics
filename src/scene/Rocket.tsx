@@ -14,7 +14,9 @@ import {
   shellMaterial,
 } from './materials'
 import { bellGeometry, DIM, geo, noseGeometry } from './rocketGeometry'
-import { CAPSULE_H, CAPSULE_R, capsuleGeometry, kickMotorGeometry, retroPackGeometry, satLift } from './launch/rocketParts'
+import { boosterAngles, CAPSULE_H, CAPSULE_R, capsuleGeometry, kickMotorGeometry, retroPackGeometry, satLift } from './launch/rocketParts'
+import { boosterCountOf, boosterGeoms, boosterShape, boosterVariantOf, payloadGeoms, payloadModelOf, TUG_R, tugGeometry, type BoosterVariant } from './partModels'
+import { PayloadModel } from './PayloadModel'
 
 export interface CalloutText {
   title: string
@@ -55,10 +57,18 @@ export function Rocket({ config, mode, selected, onSelect, callouts = {} }: Rock
   const s2 = useRef<THREE.Group>(null)
   const payload = useRef<THREE.Group>(null)
   const kick = useRef<THREE.Group>(null)
-  const kickFitted = Boolean(config.kick)
+  const kickFitted = Boolean(config.kick || config.tug)
   const lift = satLift(kickFitted)
   const nose = useRef<THREE.Group>(null)
   const boosters = useRef<THREE.Group>(null)
+  // Builder kinds and the Act X heavy strap-ons: each drawn to its own size.
+  const bVariant = boosterVariantOf(config)
+  const bCount = boosterCountOf(config)
+  const bShape = boosterShape(bVariant)
+  const angles = boosterAngles(bCount)
+  // Builder payloads (cubesats, comsat, rover, telescope, dispenser) to scale on the seat.
+  const plModel = payloadModelOf(config)
+  const pl = plModel ? payloadGeoms(plModel, DIM.sat.y0, config.dispenser?.count) : null
 
   useFrame((_, dt) => {
     const k = 1 - Math.exp(-dt * 8)
@@ -76,7 +86,7 @@ export function Rocket({ config, mode, selected, onSelect, callouts = {} }: Rock
       for (const child of boosters.current.children) {
         const a = child.userData.angle as number | undefined
         if (a === undefined) continue
-        const r = DIM.booster.x + EXPLODE.booster * (s.t ?? 0)
+        const r = bShape.x + EXPLODE.booster * (s.t ?? 0)
         child.position.set(Math.cos(a) * r, 0, Math.sin(a) * r)
       }
     }
@@ -104,8 +114,6 @@ export function Rocket({ config, mode, selected, onSelect, callouts = {} }: Rock
       opacity={selected === part ? 1 : hovered === part ? 0.7 : 0.4}
     />
   )
-
-  const angles = config.boosterCount === 4 ? [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2] : [0, Math.PI]
 
   // The capsule in orbit (Act IV): the launcher is long gone; it and its retro pack, enlarged to be seen.
   if (config.payloadId === 'capsule') {
@@ -217,10 +225,10 @@ export function Rocket({ config, mode, selected, onSelect, callouts = {} }: Rock
       {/* Kick motor (Act III on): on the adapter, under the satellite */}
       {kickFitted && (
         <group ref={kick} {...handlers('kick')}>
-          <mesh material={hardwareMaterial} geometry={geo('kick-motor', () => kickMotorGeometry(0))}>
+          <mesh material={hardwareMaterial} geometry={config.tug ? geo('tug', () => tugGeometry(0)) : geo('kick-motor', () => kickMotorGeometry(0))}>
             {edge('kick')}
           </mesh>
-          {callouts.kick && <Callout y={(DIM.kick.caseY0 + DIM.kick.caseY1) / 2} radius={DIM.kick.r} side="left" {...callouts.kick} />}
+          {callouts.kick && <Callout y={(DIM.kick.caseY0 + DIM.kick.caseY1) / 2} radius={config.tug ? TUG_R : DIM.kick.r} side="left" {...callouts.kick} />}
         </group>
       )}
 
@@ -228,9 +236,11 @@ export function Rocket({ config, mode, selected, onSelect, callouts = {} }: Rock
       <group ref={payload} {...handlers('payload')}>
         <mesh material={hardwareMaterial} position={[0, (DIM.adapter.y0 + DIM.adapter.y1) / 2, 0]} geometry={geo('adapter', () => new THREE.CylinderGeometry(DIM.adapter.r1, DIM.adapter.r0, DIM.adapter.y1 - DIM.adapter.y0, 32))} />
         <group position={[0, lift, 0]}>
-          <Satellite />
+          {pl ? <PayloadModel model={plModel!} count={config.dispenser?.count} /> : <Satellite />}
         </group>
-        {callouts.payload && <Callout y={4.1 + lift} radius={DIM.sat.w / 2 + DIM.sat.panelW + 0.02} side="right" {...callouts.payload} />}
+        {callouts.payload && (
+          <Callout y={pl ? DIM.sat.y0 + pl.h * 0.6 + lift : 4.1 + lift} radius={pl ? pl.r : DIM.sat.w / 2 + DIM.sat.panelW + 0.02} side="right" {...callouts.payload} />
+        )}
       </group>
 
       {/* Fairing (nose cone) */}
@@ -241,20 +251,24 @@ export function Rocket({ config, mode, selected, onSelect, callouts = {} }: Rock
       </group>
 
       {/* Boosters */}
-      {config.boosterCount > 0 && (
-        <group ref={boosters} key={config.boosterCount} {...handlers('boosters')}>
+      {bCount > 0 && (
+        <group ref={boosters} key={`${bVariant}-${bCount}`} {...handlers('boosters')}>
           {angles.map((a, i) => (
-            <group key={i} userData={{ angle: a }} position={[Math.cos(a) * DIM.booster.x, 0, Math.sin(a) * DIM.booster.x]}>
-              <Booster shell={shell} showFuel={showFuel} edges={edge('boosters')} />
+            <group key={i} userData={{ angle: a }} position={[Math.cos(a) * bShape.x, 0, Math.sin(a) * bShape.x]}>
+              {bVariant === 'standard' ? (
+                <Booster shell={shell} showFuel={showFuel} edges={edge('boosters')} />
+              ) : (
+                <BoosterOf variant={bVariant} shell={shell} showFuel={showFuel} edges={edge('boosters')} />
+              )}
             </group>
           ))}
         </group>
       )}
-      {config.boosterCount > 0 && callouts.boosters && (
+      {bCount > 0 && callouts.boosters && (
         // Outside the animated group: points at the outermost booster on the left.
         <Callout
           y={0.9}
-          radius={DIM.booster.x + DIM.booster.r + (exploded ? EXPLODE.booster : 0)}
+          radius={bShape.x + bShape.r + (exploded ? EXPLODE.booster : 0)}
           side="left"
           {...callouts.boosters}
         />
@@ -283,6 +297,20 @@ function Booster({ shell, showFuel, edges }: { shell: THREE.Material; showFuel: 
         <mesh material={fuelMaterials.boosters} position={[0, b.fuelY0 + b.fuelH / 2, 0]} geometry={geo('b-fuel', () => new THREE.CylinderGeometry(b.fuelR, b.fuelR, b.fuelH, 24))} />
       )}
       <mesh material={hardwareMaterial} geometry={geo('b-bell', () => bellGeometry(0.22, 0.12, 0.06))} />
+    </group>
+  )
+}
+
+/** A builder booster kind or the heavy strap-on: shell, grain or kerolox column, and its engines. */
+function BoosterOf({ variant, shell, showFuel, edges }: { variant: BoosterVariant; shell: THREE.Material; showFuel: boolean; edges: ReactNode }) {
+  const liquid = boosterShape(variant).liquid
+  return (
+    <group>
+      <mesh material={shell} geometry={boosterGeoms.shell(variant)}>
+        {edges}
+      </mesh>
+      {showFuel && <mesh material={liquid ? fuelMaterials.s1 : fuelMaterials.boosters} geometry={boosterGeoms.fuel(variant)} />}
+      <mesh material={hardwareMaterial} geometry={boosterGeoms.bells(variant)} />
     </group>
   )
 }

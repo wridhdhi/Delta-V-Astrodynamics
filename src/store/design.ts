@@ -4,7 +4,8 @@ import { autoSize, evaluateBuild, kickDeltaV, type AutosizeResult } from '@/game
 import { planEntry, planGuided, type EntryPlan } from '@/game/entryPlan'
 import { planLanding, type LandingOutcome } from '@/game/landingPlan'
 import { getLevel, levelConfig, levelNeed, resolveSite, type FlightPlanChoice, type Need } from '@/game/levels'
-import { loadBuild, saveBuild } from '@/game/save'
+import { loadBuild, loadBuilderUi, saveBuild, saveBuilderUi } from '@/game/save'
+import { isBuildLevel, liftoffNumbers, type BuilderStepId } from '@/game/builder'
 import { ENGINES, type EngineId } from '@/sim/parts'
 import { buildVehicle, DEFAULT_VEHICLE, type VehicleConfig, type VehicleSpec } from '@/sim/vehicle'
 import { voyageBuild, type VoyageChoice } from '@/game/voyage'
@@ -81,20 +82,40 @@ interface DesignState {
   /** 8.3: the drag sail on Kite-7. */
   setSail: (on: boolean) => void
   setLanderChoice: (levelId: string, patch: LanderChoice) => void
+  /** Guided builder: the step shown (build levels), and free build (today's cards in its place). Saved in this browser. */
+  builderStep: BuilderStepId
+  freeBuild: boolean
+  setBuilderStep: (step: BuilderStepId) => void
+  setFreeBuild: (on: boolean) => void
+  /** Guided builder: apply a step option to the build. */
+  applyConfig: (f: (c: VehicleConfig) => VehicleConfig) => void
+  /** Tug load, 0..1 of a full tank. */
+  setTugFuel: (fraction: number) => void
 }
 
 /** The rendezvous fields of a flight plan (Act V). */
 export type RendezvousPlan = Pick<FlightPlanChoice, 'catchUpRevs' | 'lambertDepartS' | 'lambertTofS' | 'navBurnS' | 'approachMs'>
 
-const loaded = loadBuild()
+/** The design state a page load starts from: the saved build and the builder's step (older saves: the defaults for whatever they lack). */
+export function initialDesignState(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage) {
+  const config = loadBuild(storage)
+  return { config: config ?? DEFAULT_VEHICLE, savedConfig: config, ...loadBuilderUi(storage) }
+}
+
+/** Test hook (Review Focus 1): what the store would start with from this storage. */
+export const rehydrateDesignForTest = initialDesignState
+
+const initial = initialDesignState()
 
 export const useDesign = create<DesignState>((set, get) => ({
-  config: loaded ?? DEFAULT_VEHICLE,
+  config: initial.config,
   selected: 's2',
   viewMode: 'transparent',
   partsTab: 'engines',
   keepTWR: true,
-  savedConfig: loaded,
+  savedConfig: initial.savedConfig,
+  builderStep: initial.builderStep,
+  freeBuild: initial.freeBuild,
   saveTick: 0,
   lastAutosize: null,
   camera: { kind: 'reset', n: 0 },
@@ -132,7 +153,7 @@ export const useDesign = create<DesignState>((set, get) => ({
     const flown = levelConfig(get().config, level)
     const burns = levelNeed(level, resolveSite(level, currentSiteId(app)), planChoiceFor(app.levelId)).burns
     const kickBurn = flown.kick && burns ? burns[burns.length - 1] : undefined
-    const res = autoSize(flown, need, { minTWR: get().keepTWR ? 1.2 : 1.0, targetMargin: TARGET_MARGIN, upperOnly, kickBurn })
+    const res = autoSize(flown, need, { minTWR: get().keepTWR ? 1.2 : 1.0, targetMargin: TARGET_MARGIN, upperOnly, kickBurn, fluid: level.fluid })
     // Only what the player sizes changes: a level-fixed Stage 2 load stays the player's own.
     const config = kickBurn !== undefined ? { ...get().config, kick: res.config.kick } : { ...res.config, kick: get().config.kick }
     set({ config, lastAutosize: res })
@@ -157,6 +178,17 @@ export const useDesign = create<DesignState>((set, get) => ({
   setHeavyBoosters: (n) => set((s) => ({ config: { ...s.config, heavyBoosters: n }, lastAutosize: null })),
   setSail: (sail) => set((s) => ({ config: { ...s.config, sail } })),
   setLanderChoice: (levelId, patch) => set((s) => ({ landerChoice: { ...s.landerChoice, [levelId]: { ...s.landerChoice[levelId], ...patch } } })),
+  setBuilderStep: (builderStep) => {
+    set({ builderStep })
+    saveBuilderUi({ builderStep, freeBuild: get().freeBuild })
+  },
+  setFreeBuild: (freeBuild) => {
+    set({ freeBuild })
+    saveBuilderUi({ builderStep: get().builderStep, freeBuild })
+  },
+  applyConfig: (f) => set((s) => ({ config: f(s.config), lastAutosize: null })),
+  setTugFuel: (fraction) =>
+    set((s) => ({ config: { ...s.config, tug: { fuelFraction: Math.min(1, Math.max(0, fraction)) } }, lastAutosize: null })),
 }))
 
 /** The flight-plan choices for a level (what the Launch view's session flies). */
@@ -307,9 +339,11 @@ export function useDesignDerived(): DesignDerived {
     // Act VI: only the departure stage and the probe fly (the launcher is gone).
     const voyage = Boolean(level.voyage) || isFieldLevel(level)
     const lander = Boolean(level.lander)
-    const stats = voyage || lander ? voyageBuild(config, need?.total ?? 1) : evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule)
+    const stats = voyage || lander ? voyageBuild(config, need?.total ?? 1) : evaluateBuild(config, need?.total ?? 1, upperOnly, satelliteOnly, capsule, level.fluid)
     // A level with no Δv Need (a prediction) has no margin to speak of.
     const margin = need && need.total > 0 ? stats.margin : null
+    // Build levels: liftoff T/W at the level world's gravity at the site (the builder's check).
+    if (isBuildLevel(level) && !upperOnly) stats.twr = liftoffNumbers(level, config, resolveSite(level, siteId)).twr
     // In orbit there is no weight to lift: any thrust will do.
     // 10.1: thrust-to-weight at Gravis's gravity, not Earth's.
     if (isHeavyGoal(level.goal)) stats.twr = heavyNumbers(config, level.goal.periapsisMinKm).twr

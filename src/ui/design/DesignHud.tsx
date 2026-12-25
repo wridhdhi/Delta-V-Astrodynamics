@@ -20,6 +20,8 @@ import { HeavyPlanner } from './HeavyPlanner'
 import { LanderPlanner } from './LanderDesign'
 import { FieldPlanner } from './FieldPlanner'
 import { isFieldLevel } from '@/game/fieldFlight'
+import { isBuildLevel } from '@/game/builder'
+import { BuilderFlow, BuildModeToggle } from './builder/BuilderFlow'
 
 const MODES: { id: ViewMode; label: string }[] = [
   { id: 'transparent', label: 'Transparent' },
@@ -41,12 +43,16 @@ export function DesignHud() {
   }
   useAction('design.autosize', autosize)
   useAction('design.save', save)
+  // Build levels walk the guided step flow in the left column (or free build: today's cards).
+  const build = useApp((s) => isBuildLevel(getLevel(s.levelId)))
+  const freeBuild = useDesign((s) => s.freeBuild)
 
   return (
     <>
       <ViewToggle />
       <ZoomCard />
-      <PartsCard />
+      {build && <BuildModeToggle />}
+      {build && !freeBuild ? <BuilderFlow onAutosize={derived.need && !planner ? autosize : null} /> : <PartsCard />}
       <StackCard />
       <DeltaVCard />
       {/* A level with a route or a drift to choose plans it here; the loads are fixed, so there is nothing to auto-size. */}

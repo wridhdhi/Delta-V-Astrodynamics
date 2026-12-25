@@ -32,7 +32,7 @@ export function DeltaVCard() {
   let x = 0
   const segs = SEGMENTS.map((s) => {
     const dv = d.byStage[s.id].dv
-    const seg = { ...s, label: s.id === 'kick' && d.capsule ? 'Retro pack' : d.voyage && s.id === 'kick' ? (d.spec.kick?.engine.id === 'fusion' ? 'Fusion (fiction)' : 'Departure') : d.voyage && s.id === 'sat' && d.spec.sat?.engine.id === 'ion' ? 'Ion' : s.label, dv, left: x / scale, width: dv / scale }
+    const seg = { ...s, label: s.id === 'kick' && d.capsule ? 'Retro pack' : s.id === 'kick' && d.spec.config.tug ? 'Tug' : d.voyage && s.id === 'kick' ? (d.spec.kick?.engine.id === 'fusion' ? 'Fusion (fiction)' : 'Departure') : d.voyage && s.id === 'sat' && d.spec.sat?.engine.id === 'ion' ? 'Ion' : s.label, dv, left: x / scale, width: dv / scale }
     x += dv
     return seg
   })

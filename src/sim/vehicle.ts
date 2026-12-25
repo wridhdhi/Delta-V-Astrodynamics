@@ -8,7 +8,7 @@
 import { BOOSTER } from './booster'
 import { G0 } from './constants'
 import { LANDERS, type LanderKind } from './lander'
-import { CD, ENGINES, HEAVY_SOLID, PAYLOADS, SLOTS, type EngineId, type EngineSpec, type PayloadId } from './parts'
+import { BOOSTERS, CD, ENGINES, HEAVY_SOLID, PAYLOADS, SLOTS, type BoosterKind, type EngineId, type EngineSpec, type PayloadId } from './parts'
 import { DOCK, RCS } from './rcs'
 
 export type StageId = 'boosters' | 's1' | 's2' | 'kick' | 'sat'
@@ -59,7 +59,19 @@ export interface VehicleConfig {
    * diameter of the probe's descent canopy, m (Titan).
    */
   lander?: { kind: LanderKind; descentFill: number; ascentFill: number; chuteM?: number }
-  /** Anti-slosh ring baffles in the Stage 1 and Stage 2 tanks: more slosh damping on full-fluid levels (sim/fluid.ts SLOSH_ZETA). */
+  /** Builder: the kind of strap-on `boosterCount` counts (absent: 'standard', the Kestrel's solid). */
+  boosterKind?: BoosterKind
+  /**
+   * Builder: a restartable biprop tug under the payload, with its propellant load 0..1. It flies in
+   * the kick motor's place (stage id 'kick'), like the departure stage; a level fits one or the other.
+   */
+  tug?: { fuelFraction: number }
+  /** Builder: a dispenser carrying `count` smallsats (the payload is count × PAYLOADS.smallsat plus its frame). */
+  dispenser?: { count: 2 | 3 | 4 }
+  /**
+   * Anti-slosh ring baffles in the Stage 1 and Stage 2 tanks: more slosh damping on full-fluid
+   * levels (sim/fluid.ts SLOSH_ZETA); their mass (SLOTS.baffles) rides on the tanks.
+   */
   baffles?: boolean
 }
 
@@ -132,29 +144,38 @@ export function buildVehicle(config: VehicleConfig): VehicleSpec {
   const s2Eng = ENGINES[config.s2.engineId]
   const n = config.boosterCount
   const heavy = config.heavyBoosters ?? 0
+  // Builder: the strap-on kind ('standard' is SLOTS.booster with ENGINES.solid, exactly as before).
+  const bk = BOOSTERS[config.boosterKind ?? 'standard']
+  const disp = config.dispenser
+  const baffles = config.baffles === true
   return {
     config,
-    payloadName: PAYLOADS[config.payloadId].name,
-    payloadMass: PAYLOADS[config.payloadId].mass + (config.rcs ? RCS.dryMass : 0) + (config.dock ? DOCK.mass : 0) + (config.sail ? SAIL_MASS : 0),
+    payloadName: disp ? `${disp.count} × ${PAYLOADS.smallsat.name}` : PAYLOADS[config.payloadId].name,
+    payloadMass:
+      (disp ? disp.count * PAYLOADS.smallsat.mass + SLOTS.dispenser.frameDry : PAYLOADS[config.payloadId].mass) +
+      (config.rcs ? RCS.dryMass : 0) + (config.dock ? DOCK.mass : 0) + (config.sail ? SAIL_MASS : 0),
     fairingMass: SLOTS.fairing.mass,
     coreCdA: CD * discArea(SLOTS.s1.diameter),
-    s1: makeStage('s1', s1Eng, SLOTS.s1.engineCount, SLOTS.s1.tankDry + (config.legs ? BOOSTER.legsMass : 0),
+    s1: makeStage('s1', s1Eng, SLOTS.s1.engineCount, SLOTS.s1.tankDry + (config.legs ? BOOSTER.legsMass : 0) + (baffles ? SLOTS.baffles.s1Dry : 0),
       SLOTS.s1.tankCapacity * clamp01(config.s1.fuelFraction), SLOTS.s1.tankCapacity, 0),
-    s2: makeStage('s2', s2Eng, SLOTS.s2.engineCount, SLOTS.s2.tankDry,
+    s2: makeStage('s2', s2Eng, SLOTS.s2.engineCount, SLOTS.s2.tankDry + (baffles ? SLOTS.baffles.s2Dry : 0),
       SLOTS.s2.tankCapacity * clamp01(config.s2.fuelFraction), SLOTS.s2.tankCapacity, 0),
     boosters:
       heavy > 0
         ? makeStage('boosters', HEAVY_SOLID, heavy, SLOTS.heavyBooster.casingDry * heavy,
             SLOTS.heavyBooster.fuel * heavy, SLOTS.heavyBooster.fuel * heavy, heavy * CD * discArea(SLOTS.heavyBooster.diameter))
         : n > 0
-        ? makeStage('boosters', ENGINES.solid, n, SLOTS.booster.casingDry * n,
-            SLOTS.booster.fuel * n, SLOTS.booster.fuel * n, n * CD * discArea(SLOTS.booster.diameter))
+        ? makeStage('boosters', bk.engine, n, bk.casingDry * n,
+            bk.fuel * n, bk.fuel * n, n * CD * discArea(bk.diameter))
         : null,
     kick: config.lander
       ? landerDescent(config.lander)
       : config.departure
       ? makeStage('kick', ENGINES[config.departure.engineId], 1, SLOTS.departure.tankDry,
           SLOTS.departure.capacity * clamp01(config.departure.fuelFraction), SLOTS.departure.capacity, 0)
+      : config.tug
+      ? makeStage('kick', ENGINES.biprop, 1, SLOTS.tug.tankDry,
+          SLOTS.tug.capacity * clamp01(config.tug.fuelFraction), SLOTS.tug.capacity, 0)
       : config.retro
       ? makeStage('kick', ENGINES.retro, SLOTS.retro.motors, SLOTS.retro.caseDry,
           SLOTS.retro.capacity * clamp01(config.retro.fuelFraction), SLOTS.retro.capacity, 0)

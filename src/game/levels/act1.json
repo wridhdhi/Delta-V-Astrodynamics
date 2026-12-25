@@ -15,6 +15,7 @@
       "brief": "Hop to 100 km. Rocket equation.",
       "text": "Climb straight up past 100 km, the edge of space. You do not need orbit, only height: about 1.39 km/s of ideal Δv, plus what gravity takes while you burn. Cut the engines early and coast the rest of the way.",
       "goal": { "type": "altitude", "altitudeKm": 100 },
+      "build": { "payloads": ["relay1"], "deliveries": ["direct"], "boosters": ["standard"] },
       "lossAllowanceKmS": 1.0,
       "autopilot": { "profile": "vertical", "targetAltitudeKm": 102, "circularize": false },
       "breakpoints": ["liftoff", "maxq", "booster-sep", "meco"],
@@ -26,6 +27,7 @@
       "brief": "Fly a gravity turn. Keep losses below 1.8 km/s.",
       "text": "Reach any low orbit between 150 and 250 km. Every second spent hanging against gravity, pushing through thick air or steering off the velocity costs Δv. If the losses pass 1.8 km/s the flight fails.",
       "goal": { "type": "orbit", "altitudeKm": 200, "altitudeToleranceKm": 50, "eccentricityMax": 0.02, "lossMaxKmS": 1.8 },
+      "build": { "payloads": ["relay1"], "deliveries": ["direct"], "boosters": ["standard"] },
       "lossAllowanceKmS": 1.8,
       "autopilot": { "circularize": true },
       "precision": { "metric": "lossesKmS", "max": 1.5, "label": "losses below 1.5 km/s" }
@@ -36,6 +38,7 @@
       "brief": "Pick a pad latitude. Reach i = 51.6°.",
       "text": "Pick a launch site, then reach an orbit inclined 51.6°. A pad at latitude φ can only reach inclinations of φ or more, because cos i = cos φ · sin β. The Earth's spin gives 0.465 · cos i km/s along the orbit from any pad that can reach it.",
       "goal": { "type": "orbit", "altitudeKm": 200, "altitudeToleranceKm": 50, "inclinationDeg": 51.6, "inclinationToleranceDeg": 0.5, "eccentricityMax": 0.02 },
+      "build": { "payloads": ["relay1"], "deliveries": ["direct"], "boosters": ["standard"] },
       "lossAllowanceKmS": 1.8,
       "sites": ["kestrel", "meridian", "steppe", "tundra"],
       "autopilot": { "circularize": true },
@@ -47,6 +50,7 @@
       "brief": "Reach a 200 km circular orbit. e < 0.01. i = 51.6°.",
       "text": "Put Relay-1 into a 200 km circular orbit at 51.6°. Fly the ascent, coast to apoapsis, then burn √(μ/r) − vₐ to round off the orbit. Shut the engines down inside every tolerance.",
       "goal": { "type": "orbit", "altitudeKm": 200, "altitudeToleranceKm": 10, "inclinationDeg": 51.6, "inclinationToleranceDeg": 0.5, "eccentricityMax": 0.01 },
+      "build": { "payloads": ["relay1"], "deliveries": ["direct"], "boosters": ["standard"] },
       "lossAllowanceKmS": 1.8,
       "precision": { "metric": "e", "max": 0.002, "label": "e < 0.002" }
     }

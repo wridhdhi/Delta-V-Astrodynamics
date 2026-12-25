@@ -3,7 +3,7 @@
  * liftoff 246 t, TWR 1.38 and ≈ 10.0 km/s (see vehicle.test.ts).
  */
 
-export type EngineId = 'solid' | 'akm' | 'retro' | 'hydrazine' | 'kerolox' | 'keroloxVac' | 'hydrolox' | 'nuclear' | 'ion' | 'fusion' | 'descent' | 'descentSmall' | 'ascent'
+export type EngineId = 'solid' | 'akm' | 'retro' | 'hydrazine' | 'kerolox' | 'keroloxVac' | 'hydrolox' | 'nuclear' | 'ion' | 'fusion' | 'descent' | 'descentSmall' | 'ascent' | 'biprop'
 
 export interface EngineSpec {
   id: EngineId
@@ -76,17 +76,27 @@ export const ENGINES: Record<EngineId, EngineSpec> = {
     id: 'ascent', name: 'Ascent engine', ispSl: 311, ispVac: 311, thrustVac: 16_000, mass: 100, solid: false, unlockAct: 'VII',
     note: 'Heron ascent stage. Hypergolic, fixed thrust: on or off.',
   },
+  biprop: {
+    // The tug's engine: storable MMH/NTO, pressure-fed, restartable (a Fregat/AJ10-class upper-stage engine). Vacuum only.
+    id: 'biprop', name: 'Biprop (storable)', ispSl: 0, ispVac: 320, thrustVac: 25_000, mass: 90, solid: false, unlockAct: 'III',
+    note: 'Tug engine. Storable propellants: relights many times, holds for days.',
+  },
 }
 
 /** Order for the Parts list (by vacuum Isp). */
 export const ENGINE_ORDER: EngineId[] = ['solid', 'akm', 'kerolox', 'keroloxVac', 'hydrolox', 'nuclear', 'ion', 'fusion']
 
-export type PayloadId = 'relay1' | 'capsule' | 'probe' | 'heron' | 'kite' | 'lantern' | 'kite7'
+export type PayloadId = 'relay1' | 'capsule' | 'probe' | 'heron' | 'kite' | 'lantern' | 'kite7' | 'cubesats' | 'comsat' | 'rover' | 'telescope' | 'smallsat'
 
 export interface PayloadSpec {
   id: PayloadId
   name: string
   mass: number
+  /** Stowed size for the fairing fit (builder): diameter and length, m. Absent: not checked. */
+  diameter?: number
+  length?: number
+  /** One line on what it is (builder). */
+  note?: string
 }
 
 export const PAYLOADS: Record<PayloadId, PayloadSpec> = {
@@ -103,6 +113,23 @@ export const PAYLOADS: Record<PayloadId, PayloadSpec> = {
   lantern: { id: 'lantern', name: 'Lantern', mass: 200 },
   /** A small satellite at the end of its life (Act VIII · 8.3): 150 kg, 1 m² of drag area, no propellant. */
   kite7: { id: 'kite7', name: 'Kite-7', mass: 150 },
+  // Builder payloads: real-class masses and stowed sizes, no brand names.
+  /** Eight 6U cubesats in four spring deployers: 8 × 5 kg plus 22 kg of deployers. */
+  cubesats: { id: 'cubesats', name: 'Cubesat cluster', mass: 62, diameter: 0.8, length: 0.9, note: 'Eight 6U cubesats in spring deployers' },
+  /** A geostationary communications satellite, stowed (3–4 t class). */
+  comsat: { id: 'comsat', name: 'Comsat', mass: 3_600, diameter: 3.0, length: 5.5, note: 'Geostationary comsat, arrays and dishes folded' },
+  /** A six-wheeled science rover (≈ 1 t class), folded for its lander. */
+  rover: { id: 'rover', name: 'Rover', mass: 1_000, diameter: 2.7, length: 2.2, note: 'Six-wheeled rover, folded on its lander' },
+  /** A space telescope with a 2.4 m mirror (5–7 t class): long, and nearly as wide as the fairing. */
+  telescope: { id: 'telescope', name: 'Telescope', mass: 6_200, diameter: 3.1, length: 7.6, note: '2.4 m mirror, sunshade stowed' },
+  /** One small satellite (150–300 kg class): a dispenser carries two to four. */
+  smallsat: { id: 'smallsat', name: 'Smallsat', mass: 220, diameter: 1.0, length: 1.2, note: 'Constellation smallsat, flies on a dispenser' },
+}
+
+/** Relay-1's and the probe's stowed sizes for the builder's fit check, m (the Act I–VI masses are unchanged). */
+export const STOWED: Partial<Record<PayloadId, { diameter: number; length: number }>> = {
+  relay1: { diameter: 1.6, length: 4.0 },
+  probe: { diameter: 2.0, length: 3.0 },
 }
 
 /** Fixed hardware per stage slot. Tank capacity is fixed; the slider sets the fill. */
@@ -126,7 +153,22 @@ export const SLOTS = {
   /** The probe's Hall thruster on its xenon tank (part of the probe's dry mass): one thruster, the most xenon it holds. */
   ion: { thrusters: 1, capacity: 300 },
   fairing: { mass: 1_200 },
+  /** Biprop tug in the kick motor's place (builder): tank structure (engine apart), the most MMH/NTO it holds, diameter; ≈ 2.6 m tall. */
+  tug: { tankDry: 450, capacity: 3_000, diameter: 2.4 },
+  /** Multi-satellite dispenser (builder): the frame that holds two to four smallsats and releases them one by one. */
+  dispenser: { frameDry: 180 },
+  /**
+   * Anti-slosh ring baffles in the liquid tanks, kg per tank (builder): about 1% of each tank's dry
+   * mass (9,770 and 4,650 kg). They raise the slosh damping ratio from 0.008 to 0.05 (fluid.ts SLOSH_ZETA).
+   */
+  baffles: { s1Dry: 98, s2Dry: 47 },
 } as const
+
+/**
+ * The fairing's usable envelope (builder fit check): a cylinder this wide and
+ * this tall above the Stage 2 adapter, m (the ogive's taper takes the rest).
+ */
+export const FAIRING_ENVELOPE = { diameter: 3.4, length: 9.0 } as const
 
 /** Drag coefficient for all bodies (no Mach dependence in the MVP). */
 export const CD = 0.5
@@ -136,3 +178,63 @@ export const CD = 0.5
  * four times as fast. Not in ENGINES: it is not an engine the player picks for a stage.
  */
 export const HEAVY_SOLID: EngineSpec = { ...ENGINES.solid, name: 'Heavy solid', thrustVac: SLOTS.heavyBooster.thrustVac }
+
+// ---------------------------------------------------------------------------
+// Strap-on boosters (builder)
+// ---------------------------------------------------------------------------
+
+export type BoosterKind = 'standard' | 'small' | 'large' | 'liquid'
+
+export interface BoosterSpec {
+  id: BoosterKind
+  name: string
+  /** Per booster: structure (casing or tank, engines apart), propellant, kg; diameter, m. */
+  casingDry: number
+  fuel: number
+  diameter: number
+  /** One booster's engine (thrust and mass per booster). */
+  engine: EngineSpec
+  /** Throttles with the core (a liquid strap-on); a solid burns flat out until its grain is gone. */
+  throttle: boolean
+  /** Could fly home and land (shown in the builder; the return is not flown). */
+  recoverable: boolean
+  /** Act in which it unlocks (an act id; the sim keeps no app types). */
+  unlockAct: EngineSpec['unlockAct']
+  /** One line for the builder. */
+  note: string
+}
+
+/**
+ * Strap-on boosters by kind. `standard` is exactly the Kestrel's solid
+ * (SLOTS.booster, ENGINES.solid). The other solids share its grain (Isp
+ * 250/270 s) and burn about as long; the liquid strap-on is a small kerolox
+ * core with two Stage 1 engines that throttles with the core and runs out
+ * just before it. The heavy solids of Act X stay on `heavyBoosters`.
+ */
+export const BOOSTERS: Record<BoosterKind, BoosterSpec> = {
+  standard: {
+    id: 'standard', name: 'Standard solid', casingDry: SLOTS.booster.casingDry, fuel: SLOTS.booster.fuel, diameter: SLOTS.booster.diameter,
+    engine: ENGINES.solid, throttle: false, recoverable: false, unlockAct: 'I', note: 'Fixed fuel. Cannot throttle or shut down.',
+  },
+  small: {
+    // A GEM-40-class motor: half the grain in a 1.2 m case.
+    id: 'small', name: 'Small solid', casingDry: 2_100, fuel: 11_500, diameter: 1.2,
+    engine: { ...ENGINES.solid, name: 'Small solid', thrustVac: 330_000 }, throttle: false, recoverable: false, unlockAct: 'I',
+    note: 'Half the grain: a nudge off the pad for a light stack.',
+  },
+  large: {
+    // A GEM-63XL-class motor: 38 t of the same grain in a 2.2 m case.
+    id: 'large', name: 'Large solid', casingDry: 6_400, fuel: 38_000, diameter: 2.2,
+    engine: { ...ENGINES.solid, name: 'Large solid', thrustVac: 1_050_000 }, throttle: false, recoverable: false, unlockAct: 'II',
+    note: 'More grain and thrust in a wider case. Still cannot throttle.',
+  },
+  liquid: {
+    // Three Stage 1 kerolox engines on a 2.4 m tank: Isp 311/340 s; it throttles with the core.
+    id: 'liquid', name: 'Liquid strap-on', casingDry: 3_200, fuel: 30_000, diameter: 2.4,
+    engine: { ...ENGINES.kerolox, name: 'Kerolox ×3 (strap-on)', thrustVac: 3 * ENGINES.kerolox.thrustVac, mass: 3 * ENGINES.kerolox.mass },
+    throttle: true, recoverable: true, unlockAct: 'IV',
+    note: 'Kerolox: better Isp than a solid, throttles, could fly home.',
+  },
+}
+
+export const BOOSTER_KINDS: readonly BoosterKind[] = ['standard', 'small', 'large', 'liquid']
