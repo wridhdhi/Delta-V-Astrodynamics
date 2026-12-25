@@ -162,8 +162,11 @@ export class FetchFlight implements FieldFlight {
   private readonly guides: FieldScene['guides']
   private readonly orbitR: number
   private readonly fuel0: { kick: number; sat: number }
+  /** The mission clock's zero (the start in orbit); the ascent's liftoff does not restart it. */
+  private readonly met0: number | null
 
   constructor(readonly lvl: LevelMeta, readonly spec: FetchSpec, readonly sim: Simulation, readonly pdiKm: number) {
+    this.met0 = sim.state.liftoffT
     this.heron = sim.spec.config.lander?.kind === 'heron'
     this.site0 = siteStart(BODY)
     const { r } = orbitSpeed(lvl)
@@ -351,6 +354,7 @@ export class FetchFlight implements FieldFlight {
     const sim = this.sim
     const s = sim.state
     this.trail.add(s.t, s.r, UNIT)
+    if (this.met0 !== null) s.liftoffT = this.met0
     if (this.result) return
     if (s.t > this.goal.withinH * 3_600) {
       this.result = { outcome: 'fail', reason: 'too-late' }
@@ -450,7 +454,7 @@ export class FetchFlight implements FieldFlight {
     const rows: FieldRow[] = []
     rows.push({ label: 'Delivery', value: this.heron ? 'Heron · descent and ascent stages' : 'Tug · sky crane', ok: this.heron })
     const used = this.descentKg ?? this.fuel0.kick - s.stages.kick.fuel
-    rows.push({ label: this.heron ? 'Descent propellant' : 'Tug propellant', value: `${Math.round(used).toLocaleString('en-US')} kg`, ok: null })
+    rows.push({ label: this.heron ? 'Descent propellant' : 'Tug propellant', value: `${Math.round(used).toLocaleString('en-US')} kg burned`, ok: null })
     if (this.touchdownT !== null) rows.push({ label: 'Touchdown', value: `${fmtTime(this.touchdownT)} · ${Math.round(this.missM ?? 0)} m from the site`, ok: true })
     if (this.roverDownT !== null) rows.push({ label: 'Rover down', value: fmtTime(this.roverDownT), ok: true })
     if (this.liftoffT !== null) rows.push({ label: 'Liftoff', value: fmtTime(this.liftoffT), ok: null })
@@ -502,7 +506,8 @@ export class FetchFlight implements FieldFlight {
       guides: this.guides,
       arrow: null,
       version: 0,
-      stops: [2000 * k, 0.6, 1.45 * this.orbitR * k, 3 * this.orbitR * k, 10 * this.orbitR * k],
+      // Orbit holds the whole orbit clear of the HUD cards (the craft stays in view all the way round).
+      stops: [2000 * k, 0.6, 2.3 * this.orbitR * k, 3 * this.orbitR * k, 10 * this.orbitR * k],
       startStop: 2,
     }
   }

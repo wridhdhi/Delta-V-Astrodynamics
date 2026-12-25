@@ -165,7 +165,8 @@ function fmtAway(m: number): string {
 
 /** The craft pill away from the Earth Launch view: how far from what (Acts VI–X). */
 function awayText(hud: FlightHud): string {
-  if (hud.field) return `${fmtAway(hud.field.distance.m)} ${hud.field.distance.label.toLowerCase()}`
+  // The label's first letter lowered only: a body's name keeps its capital (13.4: "above Jupiter").
+  if (hud.field) return `${fmtAway(hud.field.distance.m)} ${hud.field.distance.label.charAt(0).toLowerCase()}${hud.field.distance.label.slice(1)}`
   if (hud.voyage) return `${fmtAway(Math.max(0, hud.alt))} above ${hud.voyage.bodyName}`
   return fmtAway(Math.max(0, hud.alt))
 }

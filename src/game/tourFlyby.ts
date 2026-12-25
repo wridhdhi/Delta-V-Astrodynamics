@@ -507,8 +507,16 @@ export class FlybyFlight implements FieldFlight {
       const b = BODIES[s.body]
       rows.push({ label: `From ${b.name}`, value: `${fmtKm(len3(s.r) - b.radius)} up · v∞ ${fmtDv(Math.sqrt(Math.max(0, dot3(s.v, s.v) - (2 * b.mu) / len3(s.r))))}`, ok: null })
     }
-    for (const c of this.tcms) rows.push({ label: c.name, value: c.flown ? fmtDv(c.dv) : `${fmtDv(c.dv)} needed: the kick motor cannot`, ok: c.flown })
-    for (const f of this.flybys) rows.push(this.flybyRow(f))
+    // One line a row, six rows at most: the corrections together, each flyby short (the debrief has the rest).
+    if (this.tcms.length) {
+      const all = this.tcms.every((c) => c.flown)
+      rows.push({ label: this.tcms.length > 1 ? 'TCMs' : this.tcms[0]!.name, value: this.tcms.map((c) => fmtDv(c.dv)).join(' + ').replace(/ m\/s \+ /g, ' + ') + (all ? '' : ' · not flown'), ok: all })
+    }
+    for (const f of this.flybys) {
+      const b = BODIES[f.body]
+      const row = this.flybyRow(f)
+      rows.push({ label: row.label, value: `${fmtKm(f.rp - b.radius)} up · turn ${(f.turn / DEG).toFixed(2)}°`, ok: row.ok })
+    }
     rows.push({ label: 'Δv spent', value: `${fmtDv(s.dvSpent)} of ${fmtDv(this.lvl.precision.max)} (★★★)`, ok: s.dvSpent < this.lvl.precision.max })
     if (this.joiT === null) rows.push({ label: 'JOI needed now', value: fmtDv(this.dvToGoal()), ok: null })
     const next = this.tour && !this.visited.has('callisto') ? 'Callisto' : this.tour && !this.visited.has('ganymede') ? 'Ganymede' : 'perijove'
@@ -518,7 +526,7 @@ export class FlybyFlight implements FieldFlight {
       : this.phase === 'joi' ? 'Jupiter orbit insertion'
       : s.body !== 'jupiter' ? `${BODIES[s.body].name} flyby`
       : `Cruise to ${next}`
-    return { level: 'XIII', kind: 'tour', status, rows, progress: null, distance: { label: 'From Jupiter', m: len3(js.r) - RJ }, fiction: false }
+    return { level: 'XIII', kind: 'tour', status, rows, progress: null, distance: { label: 'Above Jupiter', m: len3(js.r) - RJ }, fiction: false }
   }
 
   scene(): FieldScene {

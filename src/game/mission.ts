@@ -337,7 +337,7 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   },
   'no-capture': {
     title: 'Not captured',
-    text: 'The probe passed periapsis still faster than escape speed and left. A capture burn has to take the hyperbola’s excess away at periapsis: Δv = √(v∞² + 2μ/rₚ) − √(μ(2/rₚ − 2/(rₚ + rₐ))). Deeper periapsis, less Δv.',
+    text: 'The craft passed periapsis still faster than escape speed and left. A capture burn has to take the hyperbola’s excess away at periapsis: Δv = √(v∞² + 2μ/rₚ) − √(μ(2/rₚ − 2/(rₚ + rₐ))). Deeper periapsis, less Δv.',
   },
   'too-low': {
     title: 'Too low past the planet',

@@ -280,6 +280,15 @@ function precisionText(p: PrecisionResult): string {
       return Number.isFinite(p.value) ? `${p.value.toFixed(1)}% outside the critical radius` : '—'
     case 'transferDays':
       return Number.isFinite(p.value) ? `${p.value.toFixed(1)} d in transfer` : '—'
+    // Act XIII.
+    case 'slotErrorDeg':
+      return Number.isFinite(p.value) ? `worst slot off by ${p.value.toFixed(3)}°` : '—'
+    case 'dockMs':
+      return Number.isFinite(p.value) ? `docked at ${p.value.toFixed(3)} m/s` : 'not docked'
+    case 'apoErrorPct':
+      return Number.isFinite(p.value) ? `apoapsis ${p.value.toFixed(1)}% off the plan` : '—'
+    case 'tourDvMs':
+      return Number.isFinite(p.value) ? `${Math.round(p.value).toLocaleString('en-US')} m/s spent` : '—'
     default:
       return extPrecisionText(p) ?? '—'
   }

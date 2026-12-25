@@ -87,8 +87,9 @@ export function approachState(spec: AeroSpec, incDeg: number, aimKm: number, r: 
   const p = rp * (1 + e)
   const nu = -Math.acos(Math.max(-1, Math.min(1, (p / r - 1) / e)))
   const i = incDeg * DEG
-  // Periapsis on the +x axis (the node), the plane tilted about it.
-  const P: Vec3 = [1, 0, 0], Q: Vec3 = [0, Math.cos(i), Math.sin(i)]
+  // Periapsis on the −y axis (the node), the plane tilted about it: the craft comes in from the left of
+  // the view, and the captured orbit's apoapsis stands above Titan, clear of the HUD cards.
+  const P: Vec3 = [0, -1, 0], Q: Vec3 = [Math.cos(i), 0, Math.sin(i)]
   const rr = p / (1 + e * Math.cos(nu))
   const k = Math.sqrt(mu / p)
   const pos = scale3(add(scale3(P, Math.cos(nu)), scale3(Q, Math.sin(nu))), rr)
@@ -408,7 +409,7 @@ export class AeroFlight implements FieldFlight {
     this.corridor = this.shell ? corridorFor(spec, incOf(lvl), this.goal, this.mass0) : null
     this.predicted = this.shell ? passFor(spec, incOf(lvl), aimKm, this.mass0, 0.02) : null
     const i = incOf(lvl) * DEG
-    const p: Vec3 = [1, 0, 0], q: Vec3 = [0, Math.cos(i), Math.sin(i)]
+    const p: Vec3 = [0, -1, 0], q: Vec3 = [Math.cos(i), 0, Math.sin(i)]
     const ra = TITAN.radius + this.goal.targetApoKm * 1000
     this.guides = [
       { name: 'Top of the air', color: '#F59E0B', points: ringIn((TITAN.radius + AIR.top) / UNIT, p, q), closed: true },
@@ -642,8 +643,7 @@ export class AeroFlight implements FieldFlight {
     const g = this.goal
     const rows: FieldRow[] = []
     const alt = this.altitude
-    rows.push({ label: 'Altitude', value: fmtKm(alt, alt < 1e6 ? 1 : 0), ok: null })
-    rows.push({ label: 'Speed', value: fmtDv(len3(s.v)), ok: null })
+    // Altitude and speed are in the telemetry; the card keeps to six rows.
     if (this.shell && this.corridor) {
       const c = this.corridor
       rows.push({ label: 'Corridor', value: c.burnKm < c.skipKm ? `${c.burnKm.toFixed(2)}–${c.skipKm.toFixed(2)} km · aim ${this.aimKm.toFixed(2)}` : `none for this mass · aim ${this.aimKm.toFixed(2)}`, ok: inCorridor(c, this.aimKm) })
@@ -679,7 +679,8 @@ export class AeroFlight implements FieldFlight {
       guides: this.guides,
       arrow: null,
       version: 0,
-      stops: [2000 * k, 0.4 * R * k, 1.6 * ra * k, 4 * ra * k, (R + this.lvl.start!.altitudeKm * 1000) * 1.4 * k],
+      // System holds Titan and the craft where the approach starts; Orbit the captured orbit.
+      stops: [2000 * k, 0.4 * R * k, 1.6 * ra * k, (R + this.lvl.start!.altitudeKm * 1000) * 1.4 * k, (R + this.lvl.start!.altitudeKm * 1000) * 4 * k],
       startStop: 3,
     }
   }

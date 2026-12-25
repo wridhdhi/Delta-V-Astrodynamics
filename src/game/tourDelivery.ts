@@ -360,7 +360,8 @@ export class DeliveryFlight implements FieldFlight {
       const e = this.slotError(i, s.t)
       rows.push({ label: `Smallsat ${i + 1} off its slot`, value: `${e >= 0 ? '+' : ''}${e.toFixed(2)}° · a ${(this.heightError(i) / 1000).toFixed(2)} km`, ok: Math.abs(e) <= g.slotTolDeg })
     }
-    rows.push({ label: 'Phasing orbit', value: `${(this.loop.T / 60).toFixed(1)} min (T₀ ${(this.T0 / 60).toFixed(1)}) · apogee ${fmtKm(this.loop.ra - R_EARTH)}`, ok: null })
+    // The phasing orbit while a smallsat is still aboard (the card keeps to six rows with four).
+    if (this.sats.length < this.n) rows.push({ label: 'Phasing orbit', value: `${(this.loop.T / 60).toFixed(1)} min (T₀ ${(this.T0 / 60).toFixed(1)}) · apogee ${fmtKm(this.loop.ra - R_EARTH)}`, ok: null })
     const st = s.stages.s2
     const usable = Math.max(0, st.fuel - sim.residual('s2'))
     rows.push({ label: 'Stage 2 usable · residual', value: `${Math.round(usable).toLocaleString('en-US')} kg · ${Math.round(sim.residual('s2'))} kg · ${fmtDv(sim.remainingDeltaV().total)}`, ok: usable > 0 })
@@ -379,9 +380,15 @@ export class DeliveryFlight implements FieldFlight {
   scene(): FieldScene {
     const s = this.sim.state
     const k = 1 / UNIT
-    const points = this.sats.map((_, i) => {
-      const r = this.satAt(i, s.t).r
-      return { name: `S${i + 1}`, p: [r[0] * k, r[1] * k, r[2] * k] as Vec3 }
+    // One point per slot from the start (the scene makes its labels once): a smallsat once released,
+    // before that the place its slot has now, i·360°/N behind smallsat 1 (or behind the craft).
+    const ref = this.sats.length ? this.satAt(0, s.t).r : s.r
+    const u = normalize3(ref)
+    const w = cross3(this.h0, u)
+    const points = Array.from({ length: this.n }, (_, i) => {
+      const th = (-2 * Math.PI * i) / this.n
+      const r: Vec3 = i < this.sats.length ? this.satAt(i, s.t).r : [0, 1, 2].map((j) => this.a0 * (Math.cos(th) * u[j]! + Math.sin(th) * w[j]!)) as Vec3
+      return { name: `Slot ${i + 1}`, p: [r[0] * k, r[1] * k, r[2] * k] as Vec3 }
     })
     const r0 = this.a0 * k
     return {
@@ -395,7 +402,8 @@ export class DeliveryFlight implements FieldFlight {
       guides: this.guides,
       arrow: null,
       version: this.version,
-      stops: [2000 * k, 0.15, 1.35 * r0, 2.2 * (this.loop.ra * k), 8 * (this.loop.ra * k)],
+      // Orbit as the Earth view frames it (1.3e7 m half height): the phasing loop clear of the HUD cards.
+      stops: [2000 * k, 0.15, Math.max(1.3e7 * k, 1.2 * r0), 2.2 * (this.loop.ra * k), 8 * (this.loop.ra * k)],
       startStop: 2,
     }
   }
