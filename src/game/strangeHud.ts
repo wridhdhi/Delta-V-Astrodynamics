@@ -79,7 +79,7 @@ export function strangeHud(f: StrangeFlight): ExtHud {
     rows.push({ label: 'Speed / circular here', value: `${fmtSpeed(v)} / ${fmtSpeed(vc)}` })
     rows.push(orbitRow)
     rows.push({ label: 'Gravity loss so far', value: fmtSpeed(s.losses.gravity) })
-    rows.push({ label: 'Stage 2 propellant', value: kg(s.stages.s2.attached ? s.stages.s2.fuel : 0), goal: '≥ 2,000 kg for ★★★' })
+    rows.push({ label: 'Stage 2 propellant', value: kg(s.stages.s2.attached ? s.stages.s2.fuel : 0), goal: `≥ ${kg(g.s2MinKg ?? 2000)} for ★★★` })
   } else if (n.world === 'soup') {
     const q = sim.dynamicPressure()
     const cap = g.maxQkPa
@@ -175,6 +175,7 @@ export function strangeFailText(r: FlightResult): { title: string; text: string 
 
 /** Debrief text of the Act XI precision metric (null: not one of theirs). */
 export function strangePrecisionText(p: PrecisionResult): string | null {
+  if (p.metric === 's2MarkShortKg') return Number.isFinite(p.value) ? (p.value <= 0 ? 'enough left' : `${Math.round(p.value).toLocaleString('en-US')} kg short`) : '—'
   if (p.metric !== 'payloadShortKg') return null
   return Number.isFinite(p.value) ? (p.value <= 0 ? 'payload heavy enough' : `${Math.round(p.value).toLocaleString('en-US')} kg short`) : '—'
 }

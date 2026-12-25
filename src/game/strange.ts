@@ -64,6 +64,8 @@ export interface StrangeGoal {
   }
   /** ★★★ on payload mass (39): the payload must be at least this, kg. */
   payloadMinKg?: number
+  /** ★★★ on Stage 2 propellant left in orbit (40), kg. */
+  s2MinKg?: number
 }
 
 export function isStrangeGoal(g: { type: string }): g is StrangeGoal {
@@ -476,7 +478,21 @@ export class StrangeFlight {
       sim.setTargetDirection([c * up[0] + sn * head[0], c * up[1] + sn * head[1], c * up[2] + sn * head[2]])
     } else {
       this.kicked = true
-      sim.setTargetDirection(normalize3([va[0], va[1], va[2]]))
+      const d = normalize3([va[0], va[1], va[2]])
+      // Never pitched so low that the stack sinks: at T/W 1.2 under Lead Moon's 1.3 g a free gravity turn
+      // falls over. The floor holds the vertical speed from going negative (vertical thrust g − v_t²/r − v_r/τ).
+      const T = sim.thrust()
+      const vr = dot3(s.v, up)
+      const vt = Math.sqrt(Math.max(0, dot3(s.v, s.v) - vr * vr))
+      const floor = T > 0 ? (mu / (r * r) - (vt * vt) / r - vr / HOLD_TAU) / (T / sim.mass()) : -1
+      const sp = dot3(d, up)
+      if (floor > sp) {
+        const f = Math.min(1, floor)
+        const hv: Vec3 = [d[0] - sp * up[0], d[1] - sp * up[1], d[2] - sp * up[2]]
+        const along = len3(hv) > 1e-6 ? normalize3(hv) : head
+        const c = Math.sqrt(1 - f * f)
+        sim.setTargetDirection([f * up[0] + c * along[0], f * up[1] + c * along[1], f * up[2] + c * along[2]])
+      } else sim.setTargetDirection(d)
     }
   }
 
@@ -485,19 +501,24 @@ export class StrangeFlight {
    * that will fire: Stage 1 while it has propellant, else Stage 2), or the moment the climb stops.
    */
   private circNow(el: ReturnType<Simulation['elements']>): boolean {
+    return this.circIn(el) <= 0
+  }
+
+  /** Seconds until the circularising burn should light (0: now). */
+  private circIn(el: ReturnType<Simulation['elements']>): number {
     const sim = this.sim
     const st = sim.state.stages
-    if (el.e >= 1) return true
+    if (el.e >= 1) return 0
     const vr = dot3(sim.state.v, normalize3(sim.state.r))
-    if (vr <= 0) return true
+    if (vr <= 0) return 0
     const id = st.s1.attached && st.s1.fuel > sim.residual('s1') + 1 ? 's1' : 's2'
     const spec = sim.stageSpec(id)
-    if (!spec) return true
+    if (!spec) return 0
     const mu = sim.env.mu
     const vAp = Math.sqrt(mu * (2 / el.ra - 2 / (el.ra + el.rp)))
     const dv = Math.max(0, Math.sqrt(mu / el.ra) - vAp)
     const burn = (sim.mass() / spec.mdot) * (1 - Math.exp(-dv / (spec.engine.ispVac * G0)))
-    return el.timeToAp <= burn / 2
+    return Math.max(0, el.timeToAp - burn / 2)
   }
 
   /** Throttle under the dynamic-pressure cap (41): full below 80% of it, the floor at it. Liquids only follow it. */
@@ -660,6 +681,8 @@ export class StrangeFlight {
 
   nextEvent(): number {
     if (this.mode === 'transfer' && this.phase === 'wait') return this.sim.state.t + Math.max(0, TRANSFER_BURN_AT - this.sim.met)
+    // A pad launch coasting up to apoapsis: the warp stops where the circularising burn lights.
+    if (this.mode === 'ascent' && this.ascent === 'coast' && !this.result) return this.sim.state.t + this.circIn(this.sim.elements())
     return Infinity
   }
 
@@ -679,15 +702,19 @@ export class StrangeFlight {
     return Math.max(0, Math.sqrt(this.sim.env.mu / this.rT) - len3(s.v))
   }
 
-  /** 40: Stage 2 propellant short of 2 t at the end, kg (heavy.ts's ★★★ test). */
-  s2ShortKg(minKg = 2000): number {
-    return Math.max(0, minKg - this.sim.state.stages.s2.fuel)
+  /** 40: Stage 2 propellant short of the level's mark at the end, kg (heavy.ts's ★★★ test). */
+  s2ShortKg(minKg = this.goal.s2MinKg ?? 2000): number {
+    return Math.max(0, minKg - (this.sim.state.stages.s2.attached ? this.sim.state.stages.s2.fuel : 0))
   }
 
-  /** ★★★ inputs of its own: the payload short of the level's mass, kg (39). */
-  precision(): { payloadShortKg: number | null } {
+  /** ★★★ inputs of its own: the payload short of the level's mass, kg (39); Stage 2 propellant short of the mark (40). */
+  precision(): { payloadShortKg: number | null; s2MarkShortKg: number | null } {
     const min = this.goal.payloadMinKg
-    return { payloadShortKg: min !== undefined ? Math.max(0, min - this.payloadKg) : null }
+    return {
+      payloadShortKg: min !== undefined ? Math.max(0, min - this.payloadKg) : null,
+      // 40: Stage 2 propellant short of the level's mark, kg.
+      s2MarkShortKg: this.goal.s2MinKg !== undefined ? this.s2ShortKg(this.goal.s2MinKg) : null,
+    }
   }
 
   /** Hydrazine the quads used, kg. */
@@ -791,4 +818,7 @@ export function validateStrange(l: { goal: { type: string }; body?: string; star
   const r = g.plan?.altKm ?? g.plan?.kickDeg
   if (r && !(num(r.min) && num(r.max) && num(r.default) && r.min <= r.default && r.default <= r.max)) fail('strange goal: plan range')
   if (g.startAltKm !== undefined && !(num(g.startAltKm) && g.startAltKm > 0)) fail('strange goal: startAltKm')
+  for (const k of ['payloadMinKg', 's2MinKg', 'dragMaxKmS', 'maxQkPa', 'holdDays', 'aimAltKm'] as const) {
+    if (g[k] !== undefined && !(num(g[k]) && g[k] > 0)) fail(`strange goal: ${k}`)
+  }
 }

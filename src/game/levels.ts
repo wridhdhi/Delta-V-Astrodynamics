@@ -348,6 +348,8 @@ export type PrecisionMetric =
   | 'transferDays'
   /** Act XI · 39: the payload short of the level's mass, kg. */
   | 'payloadShortKg'
+  /** Act XI · 40: Stage 2 propellant short of the level's mark (goal.s2MinKg), kg. */
+  | 's2MarkShortKg'
 
 export interface Precision {
   metric: PrecisionMetric
@@ -488,6 +490,7 @@ const METRICS: PrecisionMetric[] = [
   'radiusOverCriticalPct',
   'transferDays',
   'payloadShortKg',
+  's2MarkShortKg',
 ]
 /** Events a level's breakpoint rail may stop at; a type may repeat (its 2nd, 3rd … occurrence). */
 const RAIL_EVENTS: SimEventType[] = [

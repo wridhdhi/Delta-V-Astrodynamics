@@ -179,3 +179,44 @@ describe('Act XI · 11.2 Spinner', () => {
     }
   })
 })
+
+describe('Act XI · 11.3 Lead Moon', () => {
+  const b = BODIES.leadmoon
+
+  it('osmium-dense: 1.3 g on a world 4,036 km across, orbit at 5 km/s', () => {
+    expect(b.mu / b.radius ** 2).toBeCloseTo(1.3 * 9.80665, 6)
+    expect(b.radius / 1000).toBeCloseTo(2017.8, 0)
+    expect(b.mu / ((4 / 3) * Math.PI * b.radius ** 3 * G_NEWTON)).toBeCloseTo(22_600, 3)
+    expect(Math.sqrt(b.mu / b.radius)).toBeCloseTo(5072, -1)
+  })
+
+  it('Stage 1 alone (no strap-ons) or a nuclear Stage 1: thrust-to-weight under 1, no liftoff', () => {
+    for (const c of [pick('11.3', 'boosters', 'none'), pick('11.3', 's1', 'nuclear')]) {
+      const s = session('11.3', c)
+      const { r } = fly(s)
+      expect(r.outcome).toBe('fail')
+      expect(r.reason).toBe('no-liftoff')
+      expect(r.strange!.twr).toBeLessThan(1)
+      expect(buildChecks(getLevel('11.3'), c).find((x) => x.id === 'liftoffTwr')!.ok).toBe(false)
+    }
+  })
+
+  it('two standard solids (the default) reach orbit at T/W 1.16 but burn too much fighting gravity: ★★', () => {
+    const s = session('11.3')
+    const { r } = fly(s)
+    expect(r.outcome).toBe('success')
+    expect(r.stars?.stars).toBe(2)
+    expect(r.strange!.twr).toBeCloseTo(1.156, 2)
+    expect(r.strange!.s2Left).toBeLessThan(21_000)
+  })
+
+  it('four large solids: T/W 1.39, less lost to gravity, 21 t of Stage 2 left: ★★★', () => {
+    const s = session('11.3', pick('11.3', 'boosters', 'large-4'))
+    const { r } = fly(s)
+    expect(r.outcome).toBe('success')
+    expect(r.stars?.stars).toBe(3)
+    expect(r.strange!.twr).toBeGreaterThan(1.35)
+    expect(r.strange!.s2Left).toBeGreaterThanOrEqual(21_000)
+    expect(r.strange!.peAlt).toBeGreaterThanOrEqual(50_000)
+  })
+})

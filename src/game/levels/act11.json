@@ -4,7 +4,8 @@
   "chapter": "13",
   "sites": [
     { "id": "pebble-pad", "name": "Pebble", "latitudeDeg": 0 },
-    { "id": "spinner-equator", "name": "Spinner Equator", "latitudeDeg": 0 }
+    { "id": "spinner-equator", "name": "Spinner Equator", "latitudeDeg": 0 },
+    { "id": "leadmoon-pad", "name": "Lead Moon", "latitudeDeg": 0 }
   ],
   "levels": [
     {
@@ -76,7 +77,40 @@
         "label": "a payload of 6 t or more to orbit"
       }
     },
-    { "id": "11.3", "name": "Lead Moon", "brief": "A small moon as dense as osmium.", "planned": true },
+    {
+      "id": "11.3",
+      "name": "Lead Moon",
+      "brief": "A small moon as dense as osmium: little Δv to orbit, a lot of thrust to leave the ground.",
+      "text": "Lead Moon is 4,036 km across, a little bigger than our Moon, but as dense as osmium: 22,600 kg/m³, twice lead and three times iron. Surface gravity is g = (4/3) π G ρ R, so density counts as much as size: it pulls 1.3 g. Orbit 60 km up is only 5.0 km/s and the Kestrel stack carries nearly twice that. The trouble is the first second. Stage 1 alone has a thrust-to-weight of 0.95 here and never leaves the pad; a nuclear Stage 1, efficient as it is, has 0.68. Strap-ons give the thrust. And the lower the thrust-to-weight, the longer the climb spends holding itself up against gravity: on two standard solids (1.16) the stack reaches orbit with 17 t left in Stage 2, on four large solids (1.39) with 23 t. ★★★ needs 21 t.",
+      "goal": {
+        "type": "strange",
+        "periapsisMinKm": 50,
+        "aimAltKm": 60,
+        "s2MinKg": 21000
+      },
+      "body": "leadmoon",
+      "sites": ["leadmoon-pad"],
+      "build": {
+        "payloads": ["relay1"],
+        "deliveries": ["direct"],
+        "boosters": ["standard", "large", "liquid"],
+        "engines": ["kerolox", "keroloxVac", "hydrolox", "nuclear"]
+      },
+      "fluid": "full",
+      "lossAllowanceKmS": 1.2,
+      "autopilot": {
+        "profile": "plan",
+        "gravityTurn": false,
+        "autoStage": true,
+        "circularize": false
+      },
+      "breakpoints": ["liftoff", "booster-sep", "meco", "seco"],
+      "precision": {
+        "metric": "s2MarkShortKg",
+        "max": 1,
+        "label": "21 t or more of Stage 2 propellant left in orbit"
+      }
+    },
     { "id": "11.4", "name": "Soup", "brief": "Low gravity under very thick air.", "planned": true },
     { "id": "11.5", "name": "Tidal Lock", "brief": "A moon close to Jupiter, with a small Hill sphere.", "planned": true }
   ]

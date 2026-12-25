@@ -467,7 +467,7 @@ export interface PrecisionInput {
   /** Acts IX–X read-outs (null: not a field level). */
   field?: Partial<Record<FieldMetric, number>> | null
   /** Act XI read-outs (null: not an Act XI level): the payload short of the level's mass, kg (null: no such test). */
-  strange?: { payloadShortKg: number | null } | null
+  strange?: { payloadShortKg: number | null; s2MarkShortKg: number | null } | null
 }
 
 export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
@@ -541,6 +541,8 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
       return x.field?.[metric] ?? Infinity
     case 'payloadShortKg':
       return x.strange?.payloadShortKg ?? Infinity
+    case 's2MarkShortKg':
+      return x.strange?.s2MarkShortKg ?? Infinity
   }
 }
 
