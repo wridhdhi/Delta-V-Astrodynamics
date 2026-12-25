@@ -18,11 +18,19 @@ const KEY_ZOOM = 0.25
 /** Launch view HUD. Every number comes from the sim snapshot in the flight store. */
 export function LaunchHud() {
   const hud = useFlight((s) => s.hud)
+  // Which Launch scene draws this level (LaunchScene picks the same way).
+  const sceneKind = useFlight((s) => {
+    const l = s.session?.level
+    if (!l) return 'none'
+    return l.voyage ? 'voyage' : s.session?.field ? 'field' : l.lander ? 'lander' : l.body && l.body !== 'earth' ? 'heavy' : 'earth'
+  })
   useLaunchActions()
   if (!hud) return null
   return (
     <>
-      {!hud.voyage && !hud.lander && !hud.field && <SceneLabels hud={hud} />}
+      {/* Every scene places the labels it uses (Acts VI–X: the craft pill, the attitude readout); the rest stay hidden.
+          Keyed by the kind of scene, so labels a previous scene placed do not linger. */}
+      <SceneLabels key={sceneKind} hud={hud} />
       {/* Three combined panels (left, right, bottom), their sections split by hairlines. Keep HUD_FRAME in step. */}
       <div className="hud-card absolute left-3 top-16 flex w-80 flex-col divide-y divide-line">
         <MissionCard hud={hud} />

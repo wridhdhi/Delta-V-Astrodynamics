@@ -1,12 +1,14 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
 import { directionToDisplay } from '@/game/flightMath'
 import { cross3, normalize3, quatRotate, reject3, rotateAxis3, vec3, type Vec3 } from '@/sim/vec3'
 import { useFlight } from '@/store/flight'
-import { accent } from '@/styles/tokens'
+import { accent, text } from '@/styles/tokens'
 import { DynamicLine } from './DynamicLine'
 import { placeLabel } from './labels'
-import { attitudeRingStrength, behindPlanet, displayToScreen, ringRadius, view } from './view'
+import { sky } from './skyState'
+import { behindPlanet, craftArrowStrength, displayToScreen, ringRadius, spinToDisplay, view } from './view'
 
 const SEGMENTS = 120
 /** Room for the circle plus an out-and-back spike per tick. */
@@ -15,6 +17,12 @@ const MARK_CAP = 16
 /** Roll ring radius as a share of the pitch/yaw rings. */
 const ROLL_SCALE = 0.42
 const GREEN = '#059669'
+/** Direction arrows past the ring edge, px: the nose, and the velocity (prograde). */
+const NOSE_ARROW_PX = 26
+const PROGRADE_ARROW_PX = 40
+/** The prograde arrow's tint on a light and on a dark sky. */
+const PROGRADE_LIGHT = new THREE.Color(text.ink)
+const PROGRADE_DARK = new THREE.Color('#E2E8F0')
 
 interface Ring {
   line: DynamicLine
@@ -32,6 +40,12 @@ interface Ring {
  *    the arc between them is the yaw.
  *  - roll (green): the circle round the axis; a bar at zero roll, a diamond
  *    at the body's +x side, which turns with the roll.
+ * Close in the rings wrap the rocket as drawn; zoomed out they keep
+ * RING_MIN_PX on screen about the craft, and once the craft is small inside
+ * them two arrows leave the ring: the nose (orange) and the velocity
+ * (prograde, ink). Every scene that flies a craft draws them: the scene sets
+ * view.centre, axis, rocketQuat, stackLength and sDisp, and view.body and
+ * view.spin when its frame is not the Earth-centred one.
  */
 export function AttitudeRings() {
   const rings = useMemo(() => {
@@ -41,19 +55,29 @@ export function AttitudeRings() {
     })
     return { pitch: make(accent.orange), yaw: make(accent.blue), roll: make(GREEN) }
   }, [])
+  const arrows = useMemo(
+    () => ({
+      nose: new DynamicLine(5, { color: accent.orange, width: 2, opacity: 1 }),
+      prograde: new DynamicLine(5, { color: text.ink, width: 1.75, opacity: 0.85 }),
+    }),
+    [],
+  )
   useEffect(
     () => () => {
       for (const r of Object.values(rings)) {
         r.line.dispose()
         for (const m of r.marks) m.dispose()
       }
+      arrows.nose.dispose()
+      arrows.prograde.dispose()
     },
-    [rings],
+    [rings, arrows],
   )
   const buf = useMemo(
     () => ({
       w: new Float64Array(RING_CAP * 3),
       m: new Float64Array(MARK_CAP * 3),
+      a: new Float64Array(5 * 3),
       up: vec3(),
       east: vec3(),
       north: vec3(),
@@ -62,6 +86,8 @@ export function AttitudeRings() {
       bx: vec3(),
       bx0: vec3(),
       bz0: vec3(),
+      vel: vec3(),
+      U: vec3(),
       s: [0, 0] as [number, number],
     }),
     [],
@@ -70,18 +96,15 @@ export function AttitudeRings() {
   useFrame(() => {
     const sess = useFlight.getState().session
     const all = Object.values(rings)
-    const strength = attitudeRingStrength(view.z)
-    if (!sess || !view.ready || strength <= 0 || sess.sim.state.crashed || behindPlanet(view.centre)) {
+    if (!sess || !view.ready || sess.sim.state.crashed || behindPlanet(view.centre)) {
       for (const r of all) {
         r.line.hide()
         for (const m of r.marks) m.hide()
       }
+      arrows.nose.hide()
+      arrows.prograde.hide()
       placeLabel('ringN', false)
       return
-    }
-    for (const r of all) {
-      r.line.material.opacity = 0.75 * strength
-      for (const m of r.marks) m.material.opacity = strength
     }
     const sim = sess.sim
     const s = sim.state
@@ -91,12 +114,20 @@ export function AttitudeRings() {
     const rho = ringRadius()
     const px = mPerPx
 
-    // Local frame at the rocket (horizontal directions are not exaggerated).
+    // Local frame at the rocket (horizontal directions are not exaggerated), turned into the display frame.
     sim.localFrame(s.r, buf.up, buf.east, buf.north)
-    const U = normalize3(c, buf.up)
+    spinToDisplay(buf.east, buf.east)
+    spinToDisplay(buf.north, buf.north)
+    // Up: from the centre of the body under the craft (the Earth at the origin in the Earth view).
+    const bc = view.body.c
+    buf.U[0] = c[0] - bc[0]
+    buf.U[1] = c[1] - bc[1]
+    buf.U[2] = c[2] - bc[2]
+    const U = normalize3(buf.U, buf.U)
     // The nose's heading, or the flight's reference heading when the nose is vertical.
     sim.referenceHeading(buf.ref)
     directionToDisplay(s.r, buf.ref, view.k, buf.ref)
+    spinToDisplay(buf.ref, buf.ref)
     reject3(A, U, buf.h)
     const vertical = Math.hypot(buf.h[0], buf.h[1], buf.h[2]) < 0.03
     if (vertical) for (let j = 0; j < 3; j++) buf.h[j] = buf.ref[j]!
@@ -171,7 +202,7 @@ export function AttitudeRings() {
     ])
     const nTip: Vec3 = [c[0] + N[0] * (rho + 18 * px), c[1] + N[1] * (rho + 18 * px), c[2] + N[2] * (rho + 18 * px)]
     displayToScreen(nTip, buf.s)
-    placeLabel('ringN', strength > 0.5, buf.s[0], buf.s[1])
+    placeLabel('ringN', true, buf.s[0], buf.s[1])
 
     // Roll: round the axis. Body +x from the model attitude; zero roll is that turned back by the roll.
     const q = view.rocketQuat
@@ -186,6 +217,50 @@ export function AttitudeRings() {
       { d: buf.bx0, r: rr, kind: 'bar', plane: A },
       { d: normalize3(buf.bx, buf.bx), r: rr, kind: 'diamond', plane: A },
     ])
+
+    // Direction arrows, once the craft is small inside its rings: the nose, and the velocity
+    // (in the frame drawn: about the body below, or the rotating frame's own).
+    const fade = craftArrowStrength()
+    const flying = !s.landed
+    const arrow = (line: DynamicLine, d: Readonly<Vec3>, len: number) => {
+      // Chevron tip in the screen plane; skipped when the direction points at the viewer.
+      const side = cross3(d, view.back)
+      if (Math.hypot(side[0], side[1], side[2]) < 0.05) return line.hide()
+      normalize3(side, side)
+      const a0 = rho * 1.04
+      const a1 = a0 + len * px
+      const hw = 6 * px
+      const w = buf.a
+      const at = (i: number, along: number, across: number) => {
+        for (let j = 0; j < 3; j++) w[3 * i + j] = c[j]! + d[j]! * along + side[j]! * across - anchor[j]!
+      }
+      at(0, a0, 0)
+      at(1, a1, 0)
+      at(2, a1 - 1.4 * hw, hw)
+      at(3, a1, 0)
+      at(4, a1 - 1.4 * hw, -hw)
+      line.set(w, 5, mPerPx, widthPx, heightPx)
+    }
+    if (fade > 0.01) {
+      arrows.nose.material.opacity = fade
+      arrow(arrows.nose, A, NOSE_ARROW_PX)
+      const om = view.spinRate
+      const v = buf.vel
+      v[0] = s.v[0] + om * s.r[1]
+      v[1] = s.v[1] - om * s.r[0]
+      v[2] = s.v[2]
+      if (flying && Math.hypot(v[0], v[1], v[2]) > 1) {
+        normalize3(v, v)
+        directionToDisplay(s.r, v, view.k, v)
+        spinToDisplay(v, v)
+        arrows.prograde.material.color.copy(PROGRADE_LIGHT).lerp(PROGRADE_DARK, sky.dark)
+        arrows.prograde.material.opacity = 0.85 * fade
+        arrow(arrows.prograde, v, PROGRADE_ARROW_PX)
+      } else arrows.prograde.hide()
+    } else {
+      arrows.nose.hide()
+      arrows.prograde.hide()
+    }
   })
 
   return (
@@ -197,6 +272,8 @@ export function AttitudeRings() {
           <primitive object={r.marks[1].line} />
         </group>
       ))}
+      <primitive object={arrows.nose.line} />
+      <primitive object={arrows.prograde.line} />
     </>
   )
 }

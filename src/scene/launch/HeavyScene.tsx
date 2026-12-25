@@ -1,9 +1,9 @@
 /**
  * 10.1: the Launch view of a launch from another body (Gravis). The flight is
  * drawn about that body at true scale with the Act VI layers (the body, the
- * conic the vehicle is on now, the path flown, the marker), and the stack
- * itself in a round inset, tilted as it flies against the local vertical:
- * the six heavy boosters show there until they drop away.
+ * conic the vehicle is on now, the path flown, the vehicle with its attitude
+ * rings), and the stack itself in a round inset, tilted as it flies against
+ * the local vertical: the six heavy boosters show there until they drop away.
  */
 import { useRef } from 'react'
 import { Hud, OrthographicCamera } from '@react-three/drei'
@@ -17,7 +17,8 @@ import { RocketModel } from './RocketModel'
 import { stackExtent } from './rocketParts'
 import { Sky } from './Sky'
 import { BodiesLayer, VehicleLayer, VoyageRig } from './VoyageScene'
-import { PIP, RENDER_OVERLAY } from './view'
+import { CraftOverlay } from './CraftOverlay'
+import { PIP, RENDER_PIP } from './view'
 
 export function HeavyScene() {
   return (
@@ -27,6 +28,7 @@ export function HeavyScene() {
       <VoyageRig />
       <BodiesLayer />
       <VehicleLayer />
+      <CraftOverlay />
       <StackInset />
     </>
   )
@@ -64,8 +66,8 @@ function StackInset() {
   })
 
   return (
-    // The first Hud (priority 1) renders the main scene before its own: this view has no other overlay.
-    <Hud renderPriority={RENDER_OVERLAY}>
+    // After the craft overlay (priority 1, which renders the main scene first).
+    <Hud renderPriority={RENDER_PIP}>
       <OrthographicCamera makeDefault position={[0, 0, 200]} near={0.1} far={1000} />
       <hemisphereLight args={['#FFFFFF', '#D9DCE1', 1.1]} />
       <directionalLight position={[-0.6, 0.9, 1.2]} intensity={1.7} />

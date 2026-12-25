@@ -40,7 +40,7 @@ export const PIP = { x: HUD_FRAME.side + 12 + 75, y: HUD_FRAME.top + 75, size: 1
  * Half the view height at each zoom stop (Pad, Ascent, Orbit, System, Deep), m.
  * Deep holds a turn-around radius out near the Moon's distance (Act III).
  */
-const STOP_HALF_HEIGHT = [90, 1.9e6, 1.3e7, 6e7, 6e8] as const
+export const STOP_HALF_HEIGHT = [90, 1.9e6, 1.3e7, 6e7, 6e8] as const
 
 /**
  * "Altitude ×k" eases in leaving the pad and back out past the Orbit stop:
@@ -76,14 +76,26 @@ export function gridMinor(mPerPx: number): number {
   return Math.pow(10, Math.ceil(Math.log10(12 * mPerPx)))
 }
 
-/** Radius of the attitude rings round the rocket, display m: just clear of nose and tail. */
+/**
+ * Smallest radius of the attitude rings on screen, px. Close in the rings wrap
+ * the rocket at its drawn size; zoomed out they hold this size about the craft,
+ * so pitch, yaw and roll still read when the craft itself is a dot.
+ */
+export const RING_MIN_PX = 46
+
+/** Radius of the attitude rings round the rocket, display units: just clear of nose and tail, never under RING_MIN_PX. */
 export function ringRadius(): number {
-  return Math.max(13 * view.mPerPx, 0.62 * view.stackLength * view.sDisp)
+  return Math.max(RING_MIN_PX * view.mPerPx, 0.62 * view.stackLength * view.sDisp)
 }
 
-/** The attitude rings show at Pad and Ascent zoom; the Orbit view keeps a simple pulsing ring. */
-export function attitudeRingStrength(z: number): number {
-  return 1 - smoothstep(1.2, 1.5, z)
+/**
+ * How much the direction arrows (nose, prograde) show: none while the drawn
+ * craft fills its rings, fully once it is small inside them.
+ */
+export function craftArrowStrength(): number {
+  const craftPx = (view.stackLength * view.sDisp) / view.mPerPx
+  const ringPx = ringRadius() / view.mPerPx
+  return 1 - smoothstep(0.55, 0.9, craftPx / (2 * ringPx))
 }
 
 /** The ground grid shows close in and fades out before the Orbit view. */
@@ -128,6 +140,16 @@ export interface LaunchView {
   /** Camera user rotation (drag, arrow keys): azimuth and elevation, rad. */
   userAz: number
   userEl: number
+  /**
+   * The body that can hide the craft (display-frame centre and radius), and
+   * the turn about display z from the sim's inertial frame to the display
+   * frame (rad; non-zero only in the Earth–Moon rotating frame of Act IX).
+   * The Earth Launch view keeps the Earth at the origin and no turn.
+   */
+  body: { c: Vec3; R: number }
+  spin: number
+  /** The rotating frame's rate about z, rad/s (0 when the display frame is inertial). */
+  spinRate: number
   ready: boolean
 }
 
@@ -151,6 +173,9 @@ export const view: LaunchView = {
   rocketQuat: [1, 0, 0, 0],
   userAz: 0,
   userEl: 0,
+  body: { c: [0, 0, 0], R: R_EARTH },
+  spin: 0,
+  spinRate: 0,
   ready: false,
 }
 
@@ -187,16 +212,44 @@ export function screenAngle(d: Readonly<Vec3>): number {
   return Math.atan2(sy, sx)
 }
 
+/** The Earth Launch view: the Earth at the display origin, no frame turn. */
+export function resetViewBody() {
+  view.body.c[0] = 0
+  view.body.c[1] = 0
+  view.body.c[2] = 0
+  view.body.R = R_EARTH
+  view.spin = 0
+  view.spinRate = 0
+}
+
+/** Turn an inertial direction into the display frame by `view.spin` about z (in place allowed). */
+export function spinToDisplay(d: Readonly<Vec3>, out: Vec3): Vec3 {
+  if (view.spin === 0) {
+    out[0] = d[0]
+    out[1] = d[1]
+    out[2] = d[2]
+    return out
+  }
+  const c = Math.cos(view.spin), s = Math.sin(view.spin)
+  const x = d[0], y = d[1]
+  out[0] = c * x - s * y
+  out[1] = s * x + c * y
+  out[2] = d[2]
+  return out
+}
+
 /**
- * Is a display-frame point hidden behind the planet (or inside it)?
+ * Is a display-frame point hidden behind the planet (`view.body`, or inside it)?
  * The ray from the point toward the orthographic camera runs along `back`.
- * `margin` (m) lets points just under the horizon count as visible.
+ * `margin` (display units) lets points just under the horizon count as visible.
  */
 export function behindPlanet(p: Readonly<Vec3>, margin = 0): boolean {
-  const R = R_EARTH - margin
-  const c = p[0] * p[0] + p[1] * p[1] + p[2] * p[2] - R * R
+  const R = view.body.R - margin
+  const o = view.body.c
+  const x = p[0] - o[0], y = p[1] - o[1], z = p[2] - o[2]
+  const c = x * x + y * y + z * z - R * R
   if (c < 0) return true
-  const b = p[0] * view.back[0] + p[1] * view.back[1] + p[2] * view.back[2]
+  const b = x * view.back[0] + y * view.back[1] + z * view.back[2]
   // |p + s·back|² = R² has a root s > 0 when b < 0 and b² ≥ c.
   return b < 0 && b * b >= c
 }
