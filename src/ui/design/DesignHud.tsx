@@ -15,6 +15,8 @@ import { PartsCard } from './PartsCard'
 import { RendezvousCard } from './RendezvousCard'
 import { StackCard } from './StackCard'
 import { VoyagePlanner } from './VoyagePlanner'
+import { RealOrbitPlanner } from './RealOrbitPlanner'
+import { HeavyPlanner } from './HeavyPlanner'
 
 const MODES: { id: ViewMode; label: string }[] = [
   { id: 'transparent', label: 'Transparent' },
@@ -28,7 +30,7 @@ export function DesignHud() {
   const save = useDesign((s) => s.save)
   const planner = useApp((s) => {
     const l = getLevel(s.levelId)
-    return l.rendezvous ? 'rendezvous' : l.voyage ? 'voyage' : l.biElliptic ? 'transfer' : l.phasing ? 'phasing' : l.goal.type === 'entry' ? 'entry' : l.goal.type === 'landing' ? 'landing' : null
+    return l.realOrbit ? 'real' : l.goal.type === 'heavy' ? 'heavy' : l.rendezvous ? 'rendezvous' : l.voyage ? 'voyage' : l.biElliptic ? 'transfer' : l.phasing ? 'phasing' : l.goal.type === 'entry' ? 'entry' : l.goal.type === 'landing' ? 'landing' : null
   })
 
   const autosize = () => {
@@ -45,7 +47,11 @@ export function DesignHud() {
       <StackCard />
       <DeltaVCard />
       {/* A level with a route or a drift to choose plans it here; the loads are fixed, so there is nothing to auto-size. */}
-      {planner === 'voyage' ? (
+      {planner === 'real' ? (
+        <RealOrbitPlanner onSave={save} />
+      ) : planner === 'heavy' ? (
+        <HeavyPlanner onSave={save} />
+      ) : planner === 'voyage' ? (
         <VoyagePlanner onSave={save} />
       ) : planner === 'transfer' ? (
         <TransferCard onSave={save} />

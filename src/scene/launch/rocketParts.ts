@@ -14,8 +14,15 @@ import { bellGeometry, DIM, geo, noseGeometry } from '../rocketGeometry'
 export function boosterAngles(n: number): number[] {
   if (n === 4) return [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]
   if (n === 2) return [0, Math.PI]
+  // 10.1: six heavy boosters, 60° apart.
+  if (n === 6) return Array.from({ length: 6 }, (_, i) => (i * Math.PI) / 3)
   return []
 }
+
+/** 10.1: heavy boosters (2.6 m against 1.3 m): wider, set a little further out. */
+export const HEAVY_BOOSTER_SCALE = { r: 1.35, dx: 0.06 }
+const boosterR = (heavy: boolean) => DIM.booster.r * (heavy ? HEAVY_BOOSTER_SCALE.r : 1)
+export const boosterX = (heavy = false) => DIM.booster.x + (heavy ? HEAVY_BOOSTER_SCALE.dx : 0)
 
 export const S1_ENGINE_XZ: [number, number][] = [
   [0, 0],
@@ -64,13 +71,14 @@ export const geoms = {
   kick: () => geo('fl-kick', () => kickMotorGeometry(0)),
   nose: () => geo('fl-nose', () => translated(noseGeometry(DIM.nose.r, DIM.nose.y1 - DIM.nose.y0), 0, DIM.nose.y0, 0)),
   /** `grow` widens each booster about its own axis (for the outline hull). */
-  boosterShells: (n: number, grow = 1) =>
-    geo(`fl-b-shells-${n}-${grow}`, () => {
+  boosterShells: (n: number, grow = 1, heavy = false) =>
+    geo(`fl-b-shells-${n}-${grow}${heavy ? '-h' : ''}`, () => {
       const b = DIM.booster
-      const r = b.r * grow
+      const r = boosterR(heavy) * grow
+      const bx = boosterX(heavy)
       return mergeGeometries(
         boosterAngles(n).flatMap((a) => {
-          const x = Math.cos(a) * b.x, z = Math.sin(a) * b.x
+          const x = Math.cos(a) * bx, z = Math.sin(a) * bx
           return [
             translated(new THREE.CylinderGeometry(r, r, b.y1 - b.y0, 24), x, (b.y0 + b.y1) / 2, z),
             translated(noseGeometry(r, b.noseTop - b.y1), x, b.y1, z),
@@ -78,17 +86,31 @@ export const geoms = {
         }),
       )!
     }),
-  boosterFuel: (n: number) =>
-    geo(`fl-b-fuel-${n}`, () => {
+  boosterFuel: (n: number, heavy = false) =>
+    geo(`fl-b-fuel-${n}${heavy ? '-h' : ''}`, () => {
       const b = DIM.booster
+      const fr = b.fuelR * (heavy ? HEAVY_BOOSTER_SCALE.r : 1)
+      const bx = boosterX(heavy)
       return mergeGeometries(
-        boosterAngles(n).map((a) => translated(new THREE.CylinderGeometry(b.fuelR, b.fuelR, 1, 16), Math.cos(a) * b.x, 0.5, Math.sin(a) * b.x)),
+        boosterAngles(n).map((a) => translated(new THREE.CylinderGeometry(fr, fr, 1, 16), Math.cos(a) * bx, 0.5, Math.sin(a) * bx)),
       )!
     }),
-  boosterBells: (n: number) =>
-    geo(`fl-b-bells-${n}`, () =>
-      mergeGeometries(boosterAngles(n).map((a) => translated(bellGeometry(0.22, 0.12, 0.06), Math.cos(a) * DIM.booster.x, 0, Math.sin(a) * DIM.booster.x)))!,
+  boosterBells: (n: number, heavy = false) =>
+    geo(`fl-b-bells-${n}${heavy ? '-h' : ''}`, () =>
+      mergeGeometries(boosterAngles(n).map((a) => translated(bellGeometry(0.22, 0.12, 0.06), Math.cos(a) * boosterX(heavy), 0, Math.sin(a) * boosterX(heavy))))!,
     ),
+  /**
+   * 8.3: Kite-7's drag sail, a thin square on four booms just above the
+   * satellite. Drawn smaller than to scale (a 3.2 m square on a small bus):
+   * the inset frames the stack's extent, and a wider sail would spill out.
+   */
+  sail: () =>
+    geo('fl-sail', () => {
+      const s = DIM.sat
+      const top = s.y0 + s.h + 0.03
+      const boom = (a: number) => translated(new THREE.BoxGeometry(0.4, 0.008, 0.008).rotateY(a), 0, top, 0)
+      return mergeGeometries([translated(new THREE.BoxGeometry(0.3, 0.004, 0.3).rotateY(Math.PI / 4), 0, top + 0.004, 0), boom(0), boom(Math.PI / 2)])!
+    }),
   /** Open cone: base (r = 1) at y = 0, tip at y = −1. */
   flame: () => geo('fl-flame', () => translated(new THREE.ConeGeometry(1, 1, 20, 1, true).rotateX(Math.PI), 0, -0.5, 0)),
 }

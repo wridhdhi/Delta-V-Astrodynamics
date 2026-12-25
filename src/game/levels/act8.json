@@ -1,0 +1,50 @@
+{
+  "act": "VIII",
+  "title": "Real Orbits",
+  "chapter": "10",
+  "levels": [
+    {
+      "id": "8.1",
+      "name": "Sun-Sync",
+      "brief": "Turn the plane so J₂ swings the node with the Sun: 0.9856°/day.",
+      "text": "Earth bulges at the equator (J₂ = 1.083 × 10⁻³), and the bulge turns an orbit's node at Ω̇ = −(3/2) n J₂ (R/p)² cos i. Past 90° the cosine is negative and the node turns east. Pick the inclination where it turns at 0.9856°/day, a full turn a year, the Sun's own rate: then the node keeps its local time (10:30 here) all year. The upper stage turns the plane at the descending node, Δv = 2v sin(Δi/2), and then you watch a year go by. Every number here is a mean element: the averaged orbit, not the one at this instant.",
+      "goal": { "type": "sunsync", "altitudeKm": 600, "altitudeToleranceKm": 10, "eccentricityMax": 0.002, "nodeRateTolDegDay": 0.01, "watchDays": 365 },
+      "start": { "type": "orbit", "altitudeKm": 600, "inclinationDeg": 97.0, "raanDeg": 0, "upperFuelFraction": 0.15 },
+      "realOrbit": { "kind": "sunsync", "sunRaDeg": 22.5, "inclination": { "minDeg": 95, "maxDeg": 100, "defaultDeg": 97.0 } },
+      "lossAllowanceKmS": 0.005,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["ignition", "seco"],
+      "secondStar": { "metric": "ssoIncErrorDeg", "max": 0.05, "label": "mean i within 0.05° of sun-synchronous" },
+      "precision": { "metric": "ssoStar3", "max": 0.02, "label": "within 0.02°, Δv within 5% of the ideal" }
+    },
+    {
+      "id": "8.2",
+      "name": "Molniya",
+      "brief": "A 12-hour orbit whose apogee stays over the north: 63.4°.",
+      "text": "J₂ turns the perigee too: ω̇ = (3/4) n J₂ (R/p)² (5 cos² i − 1). At 63.4° the bracket is zero and the perigee stands still, so the apogee of a 12-hour orbit (a = 26,562 km, e ≈ 0.74) hangs over the northern latitudes for years. Turn the plane at the node, then raise the apogee from u = 270°, the southernmost point, so perigee sits there (ω = 270°). Five years of J₂ then show what the choice of inclination does to ω.",
+      "goal": { "type": "frozen", "aKm": 26562, "aTolKm": 20, "perigeeKm": 600, "perigeeTolKm": 50, "argpDeg": 270, "argpTolDeg": 2, "driftMaxDegYr": 1, "watchYears": 5 },
+      "start": { "type": "orbit", "altitudeKm": 600, "inclinationDeg": 62.0, "raanDeg": 0, "upperFuelFraction": 0.55 },
+      "realOrbit": { "kind": "molniya", "inclination": { "minDeg": 60, "maxDeg": 66, "defaultDeg": 62.0 } },
+      "lossAllowanceKmS": 0.03,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": ["ignition", "seco", "relight", "seco"],
+      "secondStar": { "metric": "argpDriftDegYr", "max": 0.42, "label": "perigee drift under 0.42°/yr" },
+      "precision": { "metric": "argpDriftDegYr", "max": 0.2, "label": "perigee drift under 0.2°/yr" }
+    },
+    {
+      "id": "8.3",
+      "name": "Decay",
+      "brief": "Bring Kite-7 down within 25 years, solar cycle and all.",
+      "text": "At 750 km the air is a billionth of a billionth of sea level, and it still wins in the end: ȧ ≈ −√(μa) ρ B, B = C_d A / m. Kite-7 (150 kg, 1 m²) would stay up for about a century. The 25-year rule asks for less. A 10 m² drag sail (20 kg) raises B tenfold. The Sun's 11-year cycle heats and swells the thermosphere, so the decay comes in steps. Warp by decades and watch it come down. Then answer: with the sail, what is the highest circular orbit that still meets the rule?",
+      "goal": { "type": "decay", "withinYears": 25 },
+      "start": { "type": "orbit", "altitudeKm": 750, "inclinationDeg": 98.39, "raanDeg": 0 },
+      "realOrbit": { "kind": "decay", "decay": { "areaM2": 1, "solarPhase": 0, "ceiling": { "minKm": 400, "maxKm": 1200, "defaultKm": 600 } } },
+      "hardware": ["sail"],
+      "lossAllowanceKmS": 0,
+      "autopilot": { "profile": "plan", "gravityTurn": true, "autoStage": false, "circularize": false },
+      "breakpoints": [],
+      "secondStar": { "metric": "otherPhaseYears", "max": 25, "label": "under 25 years from either phase of the cycle" },
+      "precision": { "metric": "ceilingErrorKm", "max": 25, "label": "the 25-year ceiling within 25 km" }
+    }
+  ]
+}

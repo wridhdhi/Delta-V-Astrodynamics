@@ -61,8 +61,26 @@ export function liquidRange(id: TankId, fill: number): [number, number] {
   return [a + h / 2, b - h / 2]
 }
 
+/**
+ * The heavy strap-ons of Act X: 2.6 m across (twice the standard grain), the
+ * same length, further out round the core. Six fit (15.6 m of 20.4 m round).
+ */
+export const HEAVY_BOOSTER_LAYOUT = {
+  offset: SLOTS.s1.diameter / 2 + SLOTS.heavyBooster.diameter / 2 + 0.1,
+  r: SLOTS.heavyBooster.diameter / 2,
+  shell: LAYOUT.booster.shell,
+  grain: LAYOUT.booster.grain,
+} as const
+
+/** The booster geometry a vehicle flies: the heavy strap-ons when fitted (Act X), else the standard ones. */
+export function boosterLayoutFor(config: { heavyBoosters?: number }): { offset: number; r: number; shell: readonly [number, number]; grain: readonly [number, number] } {
+  return (config.heavyBoosters ?? 0) > 0 ? HEAVY_BOOSTER_LAYOUT : LAYOUT.booster
+}
+
 /** Booster positions around the core (angle in the body x–z plane), by count. */
 export function boosterAnglesFor(n: number): number[] {
+  // Act X: six heavy boosters, 60° apart.
+  if (n === 6) return [0, Math.PI / 3, (2 * Math.PI) / 3, Math.PI, (4 * Math.PI) / 3, (5 * Math.PI) / 3]
   if (n === 4) return [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]
   if (n === 2) return [0, Math.PI]
   return []

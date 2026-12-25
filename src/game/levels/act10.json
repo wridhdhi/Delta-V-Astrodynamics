@@ -1,0 +1,23 @@
+{
+  "act": "X",
+  "title": "Other Worlds",
+  "chapter": "12",
+  "sites": [{ "id": "gravis-equator", "name": "Gravis Equator", "latitudeDeg": 0 }],
+  "levels": [
+    {
+      "id": "10.1",
+      "name": "Heavy World",
+      "brief": "Reach orbit from a 1.4 g planet.",
+      "text": "Gravis has twice Earth's mass and 1.22 times its radius: 1.4 g at the surface, and 10.3 km/s to circle it at 120 km. The standard stack weighs 1.4 times as much here and its thrust does not change: thrust-to-weight 0.99. It sits on the pad until it has burned enough off to rise, and then it cannot climb out of the thick air. Four standard boosters do no better. Six heavy boosters (46 t of grain each, 2.6 MN) give the thrust; Stage 2 has to give the rest, and kerolox is not enough. A 2.5 g world would need far more than any of these: past some size a planet holds its people in.",
+      "goal": { "type": "heavy", "periapsisMinKm": 120 },
+      "body": "gravis",
+      "sites": ["gravis-equator"],
+      "hardware": ["heavy"],
+      "lossAllowanceKmS": 1.4,
+      "autopilot": { "profile": "plan", "gravityTurn": false, "autoStage": true, "circularize": false },
+      "breakpoints": ["liftoff", "booster-sep", "meco", "seco"],
+      "secondStar": { "metric": "s2ShortKg", "max": 1500, "label": "0.5 t or more of Stage 2 propellant left" },
+      "precision": { "metric": "s2ShortKg", "max": 500, "label": "1.5 t or more of Stage 2 propellant left" }
+    }
+  ]
+}

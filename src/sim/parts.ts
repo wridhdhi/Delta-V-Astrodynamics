@@ -67,7 +67,7 @@ export const ENGINES: Record<EngineId, EngineSpec> = {
 /** Order for the Parts list (by vacuum Isp). */
 export const ENGINE_ORDER: EngineId[] = ['solid', 'akm', 'kerolox', 'keroloxVac', 'hydrolox', 'nuclear', 'ion', 'fusion']
 
-export type PayloadId = 'relay1' | 'capsule' | 'probe'
+export type PayloadId = 'relay1' | 'capsule' | 'probe' | 'kite'
 
 export interface PayloadSpec {
   id: PayloadId
@@ -81,6 +81,8 @@ export const PAYLOADS: Record<PayloadId, PayloadSpec> = {
   capsule: { id: 'capsule', name: 'Wren', mass: 3_500 },
   /** The Pathfinder deep-space probe (Act VI): its own solar arrays, xenon tank and Hall thruster mount. */
   probe: { id: 'probe', name: 'Pathfinder', mass: 1_500 },
+  /** A small satellite at the end of its life (Act VIII · 8.3): 150 kg, 1 m² of drag area, no propellant. */
+  kite: { id: 'kite', name: 'Kite-7', mass: 150 },
 }
 
 /** Fixed hardware per stage slot. Tank capacity is fixed; the slider sets the fill. */
@@ -88,6 +90,11 @@ export const SLOTS = {
   s1: { engineCount: 9, tankCapacity: 141_000, tankDry: 9_770, diameter: 3.7 },
   s2: { engineCount: 1, tankCapacity: 28_400, tankDry: 4_650, diameter: 3.7 },
   booster: { casingDry: 4_100, fuel: 23_100, diameter: 1.8 },
+  /**
+   * Heavy strap-on solid (Act X, heavyWorld.ts HEAVY_BOOSTER): twice the standard grain in a
+   * casing scaled with it, a fast grain with four times the thrust (2.59 MN vacuum, 47 s).
+   */
+  heavyBooster: { casingDry: 8_200, fuel: 46_200, diameter: 2.6, thrustVac: 2_592_000 },
   /** Apogee kick motor between Stage 2 and the payload: case, the most propellant it holds, diameter. */
   kick: { caseDry: 150, capacity: 2_400, diameter: 1.24 },
   /** The satellite's own propulsion: four thrusters and a hydrazine tank (part of the payload's dry mass), propellant capacity. */
@@ -103,3 +110,9 @@ export const SLOTS = {
 
 /** Drag coefficient for all bodies (no Mach dependence in the MVP). */
 export const CD = 0.5
+
+/**
+ * The heavy strap-on's grain (Act X): the standard solid's propellant (Isp 250 / 270 s) burning
+ * four times as fast. Not in ENGINES: it is not an engine the player picks for a stage.
+ */
+export const HEAVY_SOLID: EngineSpec = { ...ENGINES.solid, name: 'Heavy solid', thrustVac: SLOTS.heavyBooster.thrustVac }

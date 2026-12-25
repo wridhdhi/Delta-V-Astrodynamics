@@ -15,6 +15,8 @@ import { DEG, R_EARTH } from '@/sim/constants'
 import type { OrbitElements } from '@/sim/orbit'
 import type { LevelGoal, Precision, PrecisionMetric } from './levels'
 import { isVoyageGoal } from './voyage'
+import { isRealOrbitGoal } from './realOrbits'
+import { isHeavyGoal } from './heavy'
 
 /** Periapsis below this after the final burn fails an orbit flight (spec). */
 export const ORBIT_MIN_PE = 120_000
@@ -100,6 +102,8 @@ export function angleDiffDeg(a: number, b: number): number {
 export function checkGoal(el: OrbitElements, goal: LevelGoal, ctx: GoalContext): GoalCheck {
   // A voyage is checked on its watch of the flight (voyage.ts, through the session).
   if (isVoyageGoal(goal)) return { met: false }
+  // Act VIII and 10.1 are checked by their own flights (realOrbits.ts, heavy.ts, through the session).
+  if (isRealOrbitGoal(goal) || isHeavyGoal(goal)) return { met: false }
   if (goal.type === 'groundtrack') {
     const pass = ctx.passMiss !== undefined && ctx.passMiss !== null && ctx.passMiss <= goal.missKm * 1000
     return { pass, met: pass && ctx.passDone === true }
@@ -213,6 +217,11 @@ export type FailReason =
   | 'too-low'
   | 'wide-pass'
   | 'weak-flyby'
+  | 'node-drift'
+  | 'perigee-drift'
+  | 'lifetime'
+  | 'no-liftoff'
+  | 'fell-back'
 
 export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   impact: { title: 'Vehicle lost on impact', text: 'The vehicle hit the ground.' },
@@ -328,6 +337,26 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'Flyby too weak',
     text: 'The probe left the planet with its perihelion above the goal. A wider pass turns v∞ less. Fly closer: smaller rₚ, bigger δ, a bigger change of the orbit around the Sun.',
   },
+  'node-drift': {
+    title: 'The node drifted off the Sun',
+    text: 'J₂ turns the node at Ω̇ = −(3/2) n J₂ (R/p)² cos i. Over the watch it did not keep up with the Sun’s 0.9856°/day, so the local time of the node drifted. Retrograde orbits turn east: pick the inclination that makes Ω̇ = 0.9856°/day at this altitude.',
+  },
+  'perigee-drift': {
+    title: 'The perigee drifted',
+    text: 'J₂ turns the perigee at ω̇ = (3/4) n J₂ (R/p)² (5 cos² i − 1). Only at 63.4° (cos² i = 1/5) does it stand still; off it the apogee slides away from the northern latitudes it was meant to hang over.',
+  },
+  lifetime: {
+    title: 'Still up after 25 years',
+    text: 'Drag up here is weak: ȧ ≈ −√(μa) ρ B with B = C_d A / m. Twenty-five years did not bring the perigee down to the top of the air. A bigger area for the same mass (a drag sail) raises B and shortens the decay roughly in proportion.',
+  },
+  'no-liftoff': {
+    title: 'No liftoff',
+    text: 'Thrust at the pad was below the weight at this planet’s gravity: thrust-to-weight under 1. On a 1.4 g world the same stack weighs 1.4 times as much, and nothing leaves the ground until T / (m g) > 1.',
+  },
+  'fell-back': {
+    title: 'Fell back',
+    text: 'Every stage burned out short of orbital speed. Orbit here needs √(μ/r) and the gravity loss grows with g: more thrust early (heavy boosters) and more Δv, or it falls back.',
+  },
   losses: {
     title: 'Losses over the limit',
     text: 'Gravity, drag and steering losses passed the level limit. Climb out of the thick air sooner, and turn with the velocity, not across it.',
@@ -363,6 +392,10 @@ export interface PrecisionInput {
   rendezvous?: { rangeM: number; fuelKg: number; lateralM: number | null } | null
   /** Voyage read-outs (null: not a voyage): Δv spent (m/s), departure C3 over the window's least (%), perihelion after a flyby (AU). */
   voyage?: { dvSpent: number; c3OverMinPct: number | null; perihelionAu: number | null } | null
+  /** Act VIII read-outs (null: not an Act VIII level; each null until measured). */
+  real?: { ssoIncErrorDeg: number | null; ssoStar3: number | null; argpDriftDegYr: number | null; otherPhaseYears: number | null; ceilingErrorKm: number | null } | null
+  /** 10.1: Stage 2 propellant short of 2 t at the end, kg (null: not 10.1). */
+  heavy?: { s2ShortKg: number } | null
 }
 
 export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): number {
@@ -415,6 +448,14 @@ export function precisionValue(metric: PrecisionMetric, x: PrecisionInput): numb
       return x.voyage?.c3OverMinPct ?? Infinity
     case 'perihelionAu':
       return x.voyage?.perihelionAu ?? Infinity
+    case 'ssoIncErrorDeg':
+    case 'ssoStar3':
+    case 'argpDriftDegYr':
+    case 'otherPhaseYears':
+    case 'ceilingErrorKm':
+      return x.real?.[metric] ?? Infinity
+    case 's2ShortKg':
+      return x.heavy ? x.heavy.s2ShortKg : Infinity
   }
 }
 

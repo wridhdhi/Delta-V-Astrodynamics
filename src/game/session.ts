@@ -28,6 +28,9 @@ import { keplerCard, type KeplerCard, type KeplerContext } from './kepler'
 import { padMissM, stagingSnapshot } from './landingPlan'
 import { RendezvousFlight, rendezvousStart, type RendezvousFlown } from './rendezvous'
 import { bodyState, type BodyId } from '@/sim/bodies'
+import { extFlightsFor, extGoalCheck } from './extFlight'
+import type { HeavyFlight, HeavyFlown } from './heavy'
+import type { RealFlown, RealOrbitFlight } from './realOrbits'
 import { checkVoyageGoal, createVoyageWatch, isVoyageGoal, voyageSetup, voyageVerdict, watchVoyage, type VoyageGoal, type VoyageNumbers, type VoyageSetup, type VoyageWatch } from './voyage'
 import {
   flyableInclinationDeg,
@@ -74,7 +77,8 @@ export type FlightPhase = 'prelaunch' | 'burning' | 'coasting' | 'orbit' | 'abor
  * clear of the air. Above 100× the vehicle moves on rails (Kepler's equation
  * per frame).
  */
-export const WARP_STEPS = [1, 2, 10, 20, 100, 1000, 10_000, 100_000, 1_000_000] as const
+/** Act VIII adds 10M× (J₂ rails) and 315,576,000× (10 years a second, the decades warp of a drag decay). */
+export const WARP_STEPS = [1, 2, 10, 20, 100, 1000, 10_000, 100_000, 1_000_000, 10_000_000, 315_576_000] as const
 /** Above this warp the session coasts on rails instead of stepping the integrator. */
 const RAILS_ABOVE = 100
 /** Warp is brought down this long before a planned burn or a watched event, sim s. */
@@ -162,6 +166,10 @@ export interface FlightResult {
   rendezvous: RendezvousFlown | null
   /** Voyage levels: the flight between bodies as flown (see VoyageFlown). */
   voyage: VoyageFlown | null
+  /** Act VIII: the real orbit as flown, measured on mean elements (see RealFlown). */
+  real?: RealFlown | null
+  /** 10.1: the climb out of Gravis (see HeavyFlown). */
+  heavy?: HeavyFlown | null
   stars: StarResult
 }
 
@@ -488,6 +496,9 @@ export class FlightSession {
   /** Act VI: the voyage as planned for the player's choices, and what the flight has done so far. */
   readonly voyage: VoyageSetup | null = null
   readonly voyageWatch: VoyageWatch | null = null
+  /** Act VIII: J₂ / drag flight (burns, watch, verdict); 10.1: the heavy-world ascent. */
+  readonly real: RealOrbitFlight | null = null
+  readonly heavy: HeavyFlight | null = null
 
   constructor(config: VehicleConfig, level: LevelMeta, opts: FlightSessionOptions = {}) {
     // The level decides what flies: Stage 2's residual load, the hardware on top.
@@ -510,6 +521,7 @@ export class FlightSession {
       padLatitudeDeg: this.site.latitudeDeg,
       targetAltitude: aimAltitude,
       ...(voyage && { body: voyage.body, patched: voyage.patched }),
+      ...(level.body && { body: level.body }),
     })
     this.planChoice = { ...opts.plan }
     this.needTotal = levelNeed(level, this.site, this.planChoice).total
@@ -551,6 +563,10 @@ export class FlightSession {
       this.sim.padPosition(0, this.liftoffR)
     }
     if (level.rendezvous && level.start) this.rv = new RendezvousFlight(level, this.sim, this.planChoice)
+    const ext = extFlightsFor(level, this.sim, this.planChoice, this.config)
+    this.real = ext.real
+    this.heavy = ext.heavy
+    if (this.real) for (let i = 0; i < 3; i++) this.liftoffR[i] = this.sim.state.r[i]!
     if (this.autopilot.profile === 'plan' && !opts.autopilot?.plan) {
       this.autopilot.plan = voyage ? structuredClone(voyage.plan) : planFor(level, this.sim.env.mu, this.planChoice)
     }
@@ -583,8 +599,10 @@ export class FlightSession {
     return this.clock.advance(frameSeconds, this.warp, (dt) => {
       autopilotStep(this.sim, this.autopilot, this.mem)
       this.rv?.beforeStep(dt, input)
+      this.ext?.beforeStep()
       this.sim.step(dt, input)
       this.rv?.afterStep()
+      this.ext?.afterStep()
       this.record()
       this.scanEvents()
       this.judge()
@@ -600,6 +618,7 @@ export class FlightSession {
     let w = this.sim.maxWarp()
     // Rendezvous: stepped (guidance and sensor every step) close in, during burns too.
     if (this.rv) w = this.rv.maxWarp(w)
+    if (this.ext) w = this.ext.maxWarp(w)
     const t = this.sim.state.t
     const pw = this.passWatch
     if (pw && !pw.done && t >= pw.t1 - 1 && t <= pw.t2) w = Math.min(w, RAILS_ABOVE)
@@ -622,6 +641,7 @@ export class FlightSession {
     let at = Infinity
     if (this.autopilotFlying && this.mem.phase === 'wait') at = Math.min(at, this.mem.nextBurnAt)
     if (this.rv) at = Math.min(at, this.rv.nextEvent())
+    if (this.ext) at = Math.min(at, this.ext.nextEvent())
     const pw = this.passWatch
     if (pw && t < pw.t1) at = Math.min(at, pw.t1)
     if (this.debris && this.prediction.crossingMet === null) {
@@ -669,6 +689,8 @@ export class FlightSession {
       return 0
     }
     this.rv?.afterCoast()
+    this.ext?.afterCoast()
+    if (this.real?.pathTooCoarse(dt)) this.path.count = 0
     this.record()
     this.scanEvents()
     this.judge()
@@ -839,6 +861,7 @@ export class FlightSession {
   checkGoal(): GoalCheck {
     const vg = this.level.goal
     if (isVoyageGoal(vg) && this.voyageWatch) return checkVoyageGoal(vg, this.sim, this.voyageWatch, this.burning)
+    if (this.ext) return extGoalCheck(this)
     const s = this.sim.state
     const p = this.prediction
     const el = this.sim.elements()
@@ -899,6 +922,11 @@ export class FlightSession {
       peakG: b.peakG,
       peakQ: b.peakQ,
     }
+  }
+
+  /** Act VIII / 10.1: the level's own flight (null on other levels). */
+  private get ext(): RealOrbitFlight | HeavyFlight | null {
+    return this.real ?? this.heavy
   }
 
   /** Central body the flown path is stored about. */
@@ -1034,6 +1062,7 @@ export class FlightSession {
     // Landing: the plan is the landing burn's altitude; the Δv is whatever the way home takes.
     if (type === 'landing') return 0
     if (this.rv) return this.rv.dvToGoal()
+    if (this.ext) return this.ext.dvToGoal()
     if (type === 'groundtrack') return this.phasingDvToGoal()
     if (type === 'slot') return this.slotDvToGoal()
     if (type === 'altitude') return hopDeltaVToGoal(this.sim, this.targetAltitude, this.needTotal)
@@ -1092,6 +1121,12 @@ export class FlightSession {
     // A capsule that hits the water too fast to float is a hard landing (its speed is in the debrief).
     if (s.crashed) return this.finish('fail', s.failure === 'breakup' ? 'breakup' : goal.type === 'entry' ? 'hard-landing' : 'impact')
     if (s.aborted) return this.finish('fail', 'abort')
+    // Act VIII, 10.1: the level's own flight decides (no liftoff is decided on the pad).
+    if (this.ext) {
+      const v = this.ext.verdict()
+      if (v) this.finish(v.outcome, v.reason)
+      return
+    }
     if (s.landed) return
     if (this.rv) {
       const v = this.rv.verdict()
@@ -1216,6 +1251,8 @@ export class FlightSession {
         missKm: entry.miss === null ? null : entry.miss / 1000,
       },
       voyage: this.voyagePrecision(),
+      real: this.real?.precision() ?? null,
+      heavy: this.heavy ? { s2ShortKg: this.heavy.s2ShortKg() } : null,
       landing: landing && {
         missM: landing.landed ? landing.miss : null,
         landingFuelKg: landing.landed ? landing.landing.fuel : null,
@@ -1255,6 +1292,8 @@ export class FlightSession {
       landing,
       rendezvous,
       voyage: this.voyageFlown(),
+      real: this.real?.flown() ?? null,
+      heavy: this.heavy?.flown() ?? null,
       stars: starsFor({ goalMet: success, margin, skipped: this.skipped.size, precisionMet: precision.met, secondMet }),
     }
     // Engines off on a win: the goal holds with them shut down.

@@ -17,6 +17,8 @@ import { useDesign, useDesignDerived, type DesignPart } from '@/store/design'
 import { fmtBurn, fmtKms, fmtTonnes } from '../format'
 import { DOCK, RCS } from '@/sim/rcs'
 import { VoyageStack } from './VoyageStack'
+import { HeavyBoosterRow } from './HeavyPlanner'
+import { KiteStack } from './RealOrbitPlanner'
 
 const BOOSTER_STEPS = [0, 2, 4] as const
 
@@ -25,8 +27,10 @@ export function StackCard() {
   const config = useDesign((s) => s.config)
   const setBoosters = useDesign((s) => s.setBoosters)
   const idx = BOOSTER_STEPS.indexOf(config.boosterCount)
+  const levelId = useApp((s) => s.levelId)
 
   if (d.voyage) return <VoyageStack />
+  if (getLevel(levelId).realOrbit?.kind === 'decay') return <KiteStack />
   if (d.satelliteOnly) return <SatelliteStack />
   if (d.capsule) return <CapsuleStack />
   if (d.landing) return <BoosterStack />
@@ -73,6 +77,8 @@ export function StackCard() {
           <span>Δv {fmtKms(d.byStage.boosters.dv)} km/s</span>
         </div>
       </StackRow>
+      {/* 10.1: heavy boosters, where the level offers them. */}
+      {getLevel(levelId).hardware?.includes('heavy') && <HeavyBoosterRow />}
         </>
       )}
 

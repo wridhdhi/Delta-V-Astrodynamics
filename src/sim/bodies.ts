@@ -26,9 +26,10 @@
  */
 import { ATMOSPHERE_TOP, DEG, MU, OMEGA_EARTH, R_EARTH } from './constants'
 import { density as earthDensity, pressureRatio as earthPressureRatio, speedOfSound as earthSpeedOfSound, temperature as earthTemperature } from './atmosphere'
+import { HEAVY_WORLD } from './heavyWorld'
 import type { Vec3 } from './vec3'
 
-export type BodyId = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | 'jupiter' | 'europa' | 'saturn' | 'titan'
+export type BodyId = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | 'jupiter' | 'europa' | 'saturn' | 'titan' | 'gravis'
 
 /**
  * An atmosphere by altitude above the body's radius (m). Pressure ratio is
@@ -212,6 +213,17 @@ export const BODIES: Record<BodyId, Body> = {
     atmosphere: exponentialAtmosphere({ rho0: 5.4, p0: 146_700, scaleHeight: 20_000, top: 600_000, temperature: 94, gamma: 1.4, gasConstant: R_N2 }),
     j2: 3.15e-5, soi: 4.33e7, parent: 'saturn', color: '#D9A55B',
     orbit: { a: 1_221_870 * KM, e: 0.0288, inc: 27.7 * DEG, raan: 169.5 * DEG, argp: 180.5 * DEG, meanAnomaly: 163.3 * DEG, n: (2 * Math.PI) / (15.945421 * 86_400) },
+  },
+  gravis: {
+    // Act X · 10.1: a 1.4 g world of Earth's make-up (heavyWorld.ts HEAVY_WORLD, Zeng et al. 2016):
+    // 2.10 M⊕, 1.224 R⊕, a 24 h day. Earth's surface air, its scale height shrunk as 1/g
+    // (7.2 km / 1.4), the top of the air at 100 km. Alone: no parent, no ephemeris.
+    id: 'gravis', name: 'Gravis', mu: HEAVY_WORLD.mu, radius: HEAVY_WORLD.radius, rotationRate: HEAVY_WORLD.rotationRate,
+    atmosphere: exponentialAtmosphere({
+      rho0: HEAVY_WORLD.atmosphere!.rho0, p0: 101_325, scaleHeight: HEAVY_WORLD.atmosphere!.scaleHeight, top: HEAVY_WORLD.atmosphere!.top,
+      temperature: 288.15, gamma: 1.4, gasConstant: 287.05,
+    }),
+    j2: HEAVY_WORLD.j2, soi: Infinity, parent: null, orbit: null, color: '#8FA37A',
   },
 }
 

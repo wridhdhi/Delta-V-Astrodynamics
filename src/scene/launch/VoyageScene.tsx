@@ -67,7 +67,7 @@ export function VoyageScene() {
 const centre: Vec3 = [0, 0, 0]
 
 /** Camera: looks down the ecliptic pole (turned by the user's drag), centred between vehicle and body. */
-function VoyageRig() {
+export function VoyageRig() {
   const cam = useRef<THREE.OrthographicCamera>(null)
   const light = useRef<THREE.DirectionalLight>(null)
   const q = useMemo(() => new THREE.Quaternion(), [])
@@ -147,9 +147,10 @@ function VoyageRig() {
 }
 
 /** The central body, the voyage's other bodies (ephemerides), their SOI circles and orbits about the central body. */
-function BodiesLayer() {
+export function BodiesLayer() {
   const sess = useFlight((st) => st.session)
-  const ids = useMemo<BodyId[]>(() => sess?.level.voyage?.bodies ?? [], [sess])
+  // 10.1 (no voyage): the body the level flies about, alone.
+  const ids = useMemo<BodyId[]>(() => sess?.level.voyage?.bodies ?? (sess?.level.body ? [sess.level.body] : []), [sess])
   const target = sess?.level.voyage?.target
   const meshes = useRef<(THREE.Mesh | null)[]>([])
   const sphere = useMemo(() => new THREE.SphereGeometry(1, 48, 24), [])
@@ -168,7 +169,7 @@ function BodiesLayer() {
     if (!sess || !view.ready) return
     const s = sess.sim.state
     const central = s.body
-    const t = sess.voyage!.epoch + s.t
+    const t = (sess.voyage?.epoch ?? 0) + s.t
     ids.forEach((id, k) => {
       const b = BODIES[id]
       const at = id === central ? [0, 0, 0] : bodyState(id, central, t).r
@@ -223,7 +224,7 @@ function BodiesLayer() {
 }
 
 /** The vehicle: the conic it is on now (to the SOI edge or one revolution), the path flown, and a marker. */
-function VehicleLayer() {
+export function VehicleLayer() {
   const sess = useFlight((st) => st.session)
   const conic = useMemo(() => new DynamicLine(CONIC_POINTS + 1, { color: accent.blue, width: 1.5, dash: [6, 4] }), [])
   const trail = useMemo(() => new DynamicLine(8192, { color: accent.orange, width: 2 }), [])
