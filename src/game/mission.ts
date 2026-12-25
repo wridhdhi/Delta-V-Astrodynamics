@@ -232,6 +232,7 @@ export type FailReason =
   | 'lifetime'
   | 'no-liftoff'
   | 'fell-back'
+  | 'against-spin'
   | 'escaped'
   | LanderFailReason
   | FieldFail
@@ -374,6 +375,10 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
     title: 'Fell back',
     text: 'Every stage burned out short of orbital speed. Orbit here needs √(μ/r) and the gravity loss grows with g: more thrust early (heavy boosters) and more Δv, or it falls back.',
   },
+  'against-spin': {
+    title: 'Launched against the spin',
+    text: 'Every stage burned out short of orbital speed. The pad moves with the ground at ωR: a launch with the turn starts with that much of orbital speed, a launch against it has to cancel it first, 2ωR more Δv in all. A world that spins backwards turns west: launch west.',
+  },
   'gate-shut': {
     title: 'The gate stayed shut',
     text: 'After the TLI the Jacobi constant was still above C(L1). The zero-velocity curves closed the Earth off from L1: no coasting arc can cross a curve where 2U = C. Burn more: C = 2U − v² falls as the speed grows.',
@@ -425,6 +430,10 @@ export const FAIL_TEXT: Record<FailReason, { title: string; text: string }> = {
   unstable: {
     title: 'Unstable orbit',
     text: 'The orbit did not hold: each swing of the two stars kicked it, the kicks added up, and its eccentricity passed the limit. Around a binary only orbits beyond the critical radius (about the Holman–Wiegert radius) keep their shape.',
+  },
+  'stype-unstable': {
+    title: 'No orbit holds here',
+    text: 'The orbit about the star did not hold: each pass of the companion star kicked it, the kicks added up, and its eccentricity passed the limit (or it came loose). About one star of a binary only orbits inside the critical radius keep their shape: about a quarter of the stars’ separation for this pair (Holman and Wiegert). A planet listed out there cannot last either.',
   },
   'star-impact': {
     title: 'Into a star',

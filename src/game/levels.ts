@@ -17,6 +17,7 @@ import act8 from './levels/act8.json'
 import act9 from './levels/act9.json'
 import act10 from './levels/act10.json'
 import act11 from './levels/act11.json'
+import act12 from './levels/act12.json'
 import act13 from './levels/act13.json'
 import { DEG, MU, OMEGA_EARTH, R_EARTH } from '@/sim/constants'
 import { biElliptic, circularSpeed, hohmannPlaneChange, needDeltaV, stateFromElements, visViva } from '@/sim/orbit'
@@ -28,12 +29,13 @@ import { rendezvousIdealDv } from './rendezvous'
 import { geostationaryRadius, lonDiffDeg, phasingPlan, type PhasingPlan } from './slot'
 import { isVoyageGoal, validateVoyage, voyageSetup, type VoyageChoice, type VoyageGoal, type VoyageSpec } from './voyage'
 import { isRealOrbitGoal, realOrbitConfig, realOrbitPlan, validateRealOrbit, type RealOrbitChoice, type RealOrbitGoal, type RealOrbitSpec } from './realOrbits'
-import { heavyConfig, heavyNeed, isHeavyGoal, validateHeavy, type HeavyGoal } from './heavy'
+import { heavyConfig, heavyNeed, heavyOpts, isHeavyGoal, validateHeavy, type HeavyChoice, type HeavyGoal } from './heavy'
 import { isStrangeGoal, strangeApsides, strangeNeed, validateStrange, type StrangeChoice, type StrangeGoal } from './strange'
 import type { BodyId } from '@/sim/bodies'
 import act7 from './levels/act7.json'
 import { isLanderGoal, validateLander, type LanderChoice, type LanderGoal, type LanderSpecData } from './lander'
 import { fieldNeed, isFieldGoal, validateField, type FieldChoice, type FieldGoal } from './fieldFlight'
+import type { BinaryHopSpec } from './binaryHop'
 import type { NBodySpec } from './nbodyLevel'
 import type { TourSpec } from './grandTour'
 import type { ThreeBodySpec } from './threeBody'
@@ -258,7 +260,7 @@ export interface BiEllipticSpec {
 }
 
 /** Flight-plan choices the player makes before launch. */
-export interface FlightPlanChoice extends VoyageChoice, RealOrbitChoice, LanderChoice, FieldChoice, StrangeChoice {
+export interface FlightPlanChoice extends VoyageChoice, RealOrbitChoice, LanderChoice, FieldChoice, HeavyChoice, StrangeChoice {
   /** Bi-elliptic turn-around radius r_b / r₁. */
   turnRatio?: number
   /** GEO phasing: revolutions of the drift orbit (≈ days). */
@@ -388,8 +390,9 @@ export interface LevelAutopilot {
 
 export type ActId = 'I' | 'II' | 'III' | 'IV' | 'V' | 'VI' | 'VII' | 'VIII' | 'IX' | 'X'
   | 'XI'
+  | 'XII'
   | 'XIII'
-export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XIII']
+export const ACT_ORDER: ActId[] = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII']
 
 export interface LevelMeta {
   id: string
@@ -439,6 +442,8 @@ export interface LevelMeta {
   nbody?: NBodySpec
   /** Act XIII: a mid-mission flight of its own (see grandTour.ts). */
   tour?: TourSpec
+  /** Act XII · 12.4: planet to planet about one star of a binary (binaryHop.ts). */
+  binaryHop?: BinaryHopSpec
   /** The guided builder: the payloads, deliveries, strap-ons and engines the player picks from (see builder.ts). */
   build?: BuildSpec
   /** The full propellant feed model (sim/fluid.ts): starvation, residuals, baffles. Absent: classic. */
@@ -738,7 +743,7 @@ function loadActs(files: ActFile[]) {
   return { sites, acts }
 }
 
-const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act7 as ActFile, act8 as ActFile, act9 as ActFile, act10 as ActFile, act11 as ActFile, act13 as ActFile])
+const DATA = loadActs([act1 as ActFile, act2 as ActFile, act3 as ActFile, act4 as ActFile, act5 as ActFile, act6 as ActFile, act7 as ActFile, act8 as ActFile, act9 as ActFile, act10 as ActFile, act11 as ActFile, act12 as ActFile, act13 as ActFile])
 
 export const ACTS: readonly Act[] = DATA.acts
 /** Every playable level, in campaign order. */
@@ -906,7 +911,7 @@ export function levelNeed(level: LevelMeta, site: LaunchSite = getSite(DEFAULT_S
     const ideal = n ? n.ideal : 0
     return { kind: 'transfer', ideal, losses: loss, spin: 0, total: ideal + loss, burns: n ? n.dv.map(Math.abs) : [] }
   }
-  if (isHeavyGoal(level.goal)) return heavyNeed(level.goal, loss)
+  if (isHeavyGoal(level.goal)) return heavyNeed(level.goal, loss, heavyOpts(level, plan))
   if (isStrangeGoal(level.goal)) return strangeNeed({ body: level.body, goal: level.goal }, loss, plan)
   if (level.goal.type === 'rendezvous') {
     // The impulsive Δv of the plan the player chose (Act V planners), plus the allowance.

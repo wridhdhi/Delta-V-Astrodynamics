@@ -26,13 +26,16 @@
  */
 import { ATMOSPHERE_TOP, DEG, MU, OMEGA_EARTH, R_EARTH } from './constants'
 import { density as earthDensity, pressureRatio as earthPressureRatio, speedOfSound as earthSpeedOfSound, temperature as earthTemperature } from './atmosphere'
-import { HEAVY_WORLD } from './heavyWorld'
+import { HEAVY_WORLD, type WorldBody } from './heavyWorld'
+import { ASH_ORBIT, ASH_WORLD, CINDER, EMBER_ORBIT, EMBER_WORLD, FLINT_ORBIT, FLINT_WORLD, TANDEM_A, WIDDERSHINS, type PlanetOrbitData } from './otherSunsBodies'
 import { hillRadius, MU_JUPITER, STRANGE_WORLDS, tetherOrbit, type StrangeBodyId } from './strangeWorlds'
 import type { Vec3 } from './vec3'
 
 export type BodyId = 'sun' | 'mercury' | 'venus' | 'earth' | 'moon' | 'mars' | 'jupiter' | 'europa' | 'saturn' | 'titan' | 'gravis'
   // Act XI: the strange worlds (sim/strangeWorlds.ts).
   | StrangeBodyId
+  // Act XII: other suns (sim/otherSunsBodies.ts).
+  | 'cinder' | 'flint' | 'ember' | 'ash' | 'widdershins' | 'tandem'
   // Act XIII · 13.4: two more Galilean moons for the tour.
   | 'ganymede'
   | 'callisto'
@@ -91,6 +94,8 @@ export interface Body {
   orbit: KeplerEphemeris | null
   /** Display tint (scene). */
   color: string
+  /** A star: drawn glowing, and it lights the bodies about it (absent: a planet or moon). */
+  star?: true
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +163,7 @@ function standish(el: [number, number, number, number, number, number], rate: [n
 export const BODIES: Record<BodyId, Body> = {
   sun: {
     id: 'sun', name: 'Sun', mu: 1.32712440018e20, radius: 695_700 * KM, rotationRate: 2.865e-6,
-    atmosphere: null, j2: 2.2e-7, soi: Infinity, parent: null, orbit: null, color: '#F5B841',
+    atmosphere: null, j2: 2.2e-7, soi: Infinity, parent: null, orbit: null, color: '#F5B841', star: true,
   },
   mercury: {
     id: 'mercury', name: 'Mercury', mu: 2.2031868e13, radius: 2_440_500, rotationRate: 1.2400e-6,
@@ -244,6 +249,36 @@ export const BODIES: Record<BodyId, Body> = {
     j2: HEAVY_WORLD.j2, soi: Infinity, parent: null, orbit: null, color: '#8FA37A',
   },
   ...strangeBodies(),
+  // Act XII · Other Suns (otherSunsBodies.ts): Cinder, a red dwarf, and its 5:3 chain; Widdershins, alone.
+  cinder: {
+    id: 'cinder', name: CINDER.name, mu: CINDER.mu, radius: CINDER.radius, rotationRate: (2 * Math.PI) / (83 * 86_400),
+    atmosphere: null, j2: 0, soi: Infinity, parent: null, orbit: null, color: '#F0643C', star: true,
+  },
+  flint: rockBody('flint', FLINT_WORLD, FLINT_ORBIT, '#9C8F80'),
+  ember: rockBody('ember', EMBER_WORLD, EMBER_ORBIT, '#C2703D'),
+  ash: rockBody('ash', ASH_WORLD, ASH_ORBIT, '#8E9AA6'),
+  widdershins: {
+    id: 'widdershins', name: WIDDERSHINS.name, mu: WIDDERSHINS.mu, radius: WIDDERSHINS.radius, rotationRate: WIDDERSHINS.rotationRate,
+    atmosphere: exponentialAtmosphere({
+      rho0: WIDDERSHINS.atmosphere!.rho0, p0: 101_325, scaleHeight: WIDDERSHINS.atmosphere!.scaleHeight, top: WIDDERSHINS.atmosphere!.top,
+      temperature: 288.15, gamma: 1.4, gasConstant: 287.05,
+    }),
+    j2: 0, soi: Infinity, parent: null, orbit: null, color: '#7FA6B8',
+  },
+  // 46 Binary Hop (binaryHop.ts): star A of Tandem, the centre the flight works about (its companion B is in the n-body field).
+  tandem: {
+    id: 'tandem', name: TANDEM_A.name, mu: TANDEM_A.mu, radius: TANDEM_A.radius, rotationRate: (2 * Math.PI) / (30 * 86_400),
+    atmosphere: null, j2: 0, soi: Infinity, parent: null, orbit: null, color: '#F5A524', star: true,
+  },
+}
+
+/** A bare, tidally locked rock on a circular orbit about Cinder, in its star's plane (Act XII). */
+function rockBody(id: BodyId, w: WorldBody, o: PlanetOrbitData, color: string): Body {
+  return {
+    id, name: w.name, mu: w.mu, radius: w.radius, rotationRate: w.rotationRate, atmosphere: null, j2: 0,
+    soi: laplaceSoi(o.a, w.mu, CINDER.mu), parent: 'cinder', color,
+    orbit: { a: o.a, e: 0, inc: 0, raan: 0, argp: 0, meanAnomaly: o.meanAnomaly, n: (2 * Math.PI) / o.periodS },
+  }
 }
 
 export const EARTH = BODIES.earth
@@ -436,6 +471,13 @@ export function bodyState(id: BodyId, frame: BodyId, t: number, rOut: Vec3 = [0,
     vOut[i] = va[i]! - vb[i]!
   }
   return { r: rOut, v: vOut }
+}
+
+/** The star at the root of a body's chain (null: the chain ends at a body that is no star, as Gravis's does). */
+export function systemStar(id: BodyId): BodyId | null {
+  let b: BodyId = id
+  while (BODIES[b].parent) b = BODIES[b].parent!
+  return BODIES[b].star ? b : null
 }
 
 /** Bodies that orbit `id` directly. */

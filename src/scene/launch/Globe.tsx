@@ -19,7 +19,7 @@
 import * as THREE from 'three'
 import { useSettings } from '@/store/settings'
 import { text } from '@/styles/tokens'
-import type { BodyId } from '@/sim/bodies'
+import { BODIES, type BodyId } from '@/sim/bodies'
 import type { Vec3 } from '@/sim/vec3'
 import { GRATICULE_GLSL } from './globeGlsl'
 import { hexToGlsl } from './rocketParts'
@@ -44,7 +44,7 @@ export type GlobeKind = 'earth' | 'body' | 'star'
 
 /** How a body is drawn. */
 export function globeKind(id: BodyId): GlobeKind {
-  return id === 'earth' ? 'earth' : id === 'sun' ? 'star' : 'body'
+  return id === 'earth' ? 'earth' : BODIES[id].star ? 'star' : 'body'
 }
 
 const vertexShader = /* glsl */ `

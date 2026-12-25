@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { Fragment, useMemo } from 'react'
 import { ArrowRight, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch'
 import {
   baffleOption,
   levelWorld,
+  startRows,
   liftoffNumbers,
   needWhy,
   dvText,
@@ -21,6 +22,7 @@ import {
 } from '@/game/builder'
 import { levelConfig, levelNeed, type FlightPlanChoice, type LaunchSite, type LevelMeta } from '@/game/levels'
 import { cn } from '@/lib/utils'
+import { BODIES } from '@/sim/bodies'
 import { G0 } from '@/sim/constants'
 import { SLOTS } from '@/sim/parts'
 import { buildVehicle, type VehicleConfig } from '@/sim/vehicle'
@@ -194,6 +196,7 @@ function MissionPanel({ level, site, plan, config }: StepPanelProps) {
   const need = useMemo(() => levelNeed(level, site, plan), [level, site, plan])
   const flown = useMemo(() => levelConfig(config, level), [config, level])
   const lift = liftoffNumbers(level, flown, site)
+  const away = startRows(level)
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex flex-col gap-1">
@@ -202,6 +205,16 @@ function MissionPanel({ level, site, plan, config }: StepPanelProps) {
           {level.text}
         </p>
       </div>
+      {away ? (
+        <div className="hud-row grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 p-2.5 text-xs">
+          {away.map((r) => (
+            <Fragment key={r.label}>
+              <span className="text-muted">{r.label}</span>
+              <span className="text-right tabular-nums">{r.value}</span>
+            </Fragment>
+          ))}
+        </div>
+      ) : (
       <div className="hud-row grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 p-2.5 text-xs">
         <span className="text-muted">World</span>
         <span className="text-right">
@@ -214,20 +227,21 @@ function MissionPanel({ level, site, plan, config }: StepPanelProps) {
         <span className="text-muted">Air at the pad</span>
         <span className="text-right tabular-nums">{w.air ? `${(w.air.p0 / 1000).toFixed(1)} kPa · ${w.air.rho0.toFixed(2)} kg/m³` : 'none (vacuum)'}</span>
         <span className="text-muted">Spin</span>
-        <span className="text-right tabular-nums">{Number.isFinite(w.dayH) ? `pad ${w.spinMs < 1 ? `${(w.spinMs * 100).toFixed(1)} cm/s` : `${Math.round(w.spinMs)} m/s`} · day ${w.dayH.toFixed(1)} h` : 'none'}</span>
+        <span className="text-right tabular-nums">{Number.isFinite(w.dayH) ? `pad ${w.spinMs < 1 ? `${(w.spinMs * 100).toFixed(1)} cm/s` : `${Math.round(w.spinMs)} m/s`} ${BODIES[level.body ?? 'earth'].rotationRate < 0 ? 'west' : 'east'} · day ${w.dayH.toFixed(1)} h` : 'none'}</span>
         <span className="text-muted">Weight</span>
         <span className="text-right tabular-nums">{lift.mass * lift.g < 1000 ? `${(lift.mass * lift.g).toFixed(1)} N` : `${Math.round((lift.mass * lift.g) / 1000).toLocaleString('en-US')} kN`}</span>
         <span className="col-span-2 text-right text-2xs tabular-nums text-muted">
           W = m g = {fmtTonnes(lift.mass)} × {lift.g < 0.01 ? `${(lift.g * 1000).toFixed(3)} mm/s²` : `${lift.g.toFixed(2)} m/s²`} (gravity less spin)
         </span>
       </div>
+      )}
       <div className="flex flex-col gap-0.5">
         <span className="text-xs">
           Needs <span className="font-semibold tabular-nums">{dvText(need.total)}</span> of Δv
         </span>
         <span className="text-2xs leading-snug text-muted">{needWhy(need)}</span>
       </div>
-      {level.goal.type === 'heavy' && <p className="text-2xs text-muted">The Gravis ascent model (bottom right) flies the stack you build here.</p>}
+      {level.goal.type === 'heavy' && <p className="text-2xs text-muted">The {w.name} ascent model (bottom right) flies the stack you build here.</p>}
     </div>
   )
 }

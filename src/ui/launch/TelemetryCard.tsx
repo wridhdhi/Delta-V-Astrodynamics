@@ -29,8 +29,9 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
   // Act XI · Pebble: a whole orbit is 15 cm/s and 120 m: metres and cm/s, not 0.0 km and 0.00 km/s.
   const micro = hud.ext?.kind === 'strange' && hud.speed < 1
   const dist = (m: number) => (micro ? fmtDistance(m) : vy && Math.abs(m) >= 1e9 ? fmtVoyageDistance(m) : `${fmtFixed(m / 1000, 1)} km`)
-  // Act X: about the barycentre of two stars, where no body is: radii from it, not altitudes.
-  const bary = hud.field?.level === 'X' ? hud.field.distance.m - hud.alt : null
+  // Act X: about the barycentre of two stars, where no body is: radii from it, not altitudes. 12.4: radii from star A.
+  const host = hud.field?.level === 'XII'
+  const bary = hud.field && (hud.field.level === 'X' || host) ? hud.field.distance.m - hud.alt : null
   const apsis = (alt: number) => (bary === null ? dist(alt) : fmtVoyageDistance(alt + bary))
 
   if (hud.entry && (hud.entry.inAir || hud.entry.splashed || hud.entry.peakG > 0)) return <EntryTelemetry hud={hud} />
@@ -42,11 +43,11 @@ export function TelemetryCard({ hud }: { hud: FlightHud }) {
     <section className="flex h-[400px] flex-col gap-3 p-4" aria-label="Telemetry">
       <div className="flex items-center justify-between">
         <h2 className="text-md font-semibold">Telemetry</h2>
-        <span className="text-xs text-muted">{vy ? `About ${vy.bodyName}` : bary !== null ? 'Barycentric' : 'ECI'} · last 60 s</span>
+        <span className="text-xs text-muted">{vy ? `About ${vy.bodyName}` : bary !== null ? (host ? 'About star A' : 'Barycentric') : 'ECI'} · last 60 s</span>
       </div>
 
       <div className="grid grid-cols-2 gap-x-3.5 gap-y-3">
-        <Cell label={bary !== null ? 'From barycentre' : 'Altitude'} value={apsis(hud.alt)}>
+        <Cell label={bary !== null ? (host ? 'From star A' : 'From barycentre') : 'Altitude'} value={apsis(hud.alt)}>
           <Sparkline values={h.alt} />
         </Cell>
         <Cell label="Velocity" value={micro ? fmtSpeed(hud.speed) : `${fmtKms(hud.speed)} km/s`}>

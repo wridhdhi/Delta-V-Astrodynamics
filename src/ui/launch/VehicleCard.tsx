@@ -107,7 +107,7 @@ export function VehicleCard({ hud }: { hud: FlightHud }) {
           const gone = !row.present || row.status === 'separated'
           const pill = ld && r.id === 's1' && ld.burn ? { label: `${ld.engines}/${ld.engineCount} lit`, tone: 'orange' as const } : stagePill(row, hud.ullage, hud.tanks.find((t) => t.id === r.id))
           return (
-            <StageLine key={r.id} label={vy && r.id === 'kick' ? 'Departure stage' : vy && r.id === 'sat' ? 'Ion engine' : en && r.id === 'kick' ? 'Retro pack' : ld ? 'Stage 1 · booster' : hud.rendezvous && r.id === 'sat' ? 'Hydrazine tank' : r.label} muted={gone} pill={pill}>
+            <StageLine key={r.id} label={(vy || hud.field?.level === 'XII') && r.id === 'kick' ? 'Departure stage' : vy && r.id === 'sat' ? 'Ion engine' : en && r.id === 'kick' ? 'Retro pack' : ld ? 'Stage 1 · booster' : hud.rendezvous && r.id === 'sat' ? 'Hydrazine tank' : r.label} muted={gone} pill={pill}>
               {gone ? (
                 <span className="text-xs text-muted">—</span>
               ) : (

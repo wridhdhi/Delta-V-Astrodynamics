@@ -59,9 +59,50 @@ export function isBuildLevel(level: LevelMeta): boolean {
   return Boolean(level.build)
 }
 
+/**
+ * A level that starts away from the pad: in orbit (`start`, or an Act XI
+ * parking orbit: startsInOrbit), on a voyage, in a field level's own start,
+ * or with a lander already there. The launcher is long gone, so its steps
+ * and checks do not apply.
+ */
+export function startsAway(level: LevelMeta): boolean {
+  return startsInOrbit(level) || Boolean(level.voyage || level.lander || isFieldLevel(level))
+}
+
+/** Where a mid-mission build starts (the Mission step's World box), as rows of label and value; null for a pad build. */
+export function startRows(level: LevelMeta): { label: string; value: string }[] | null {
+  if (!startsAway(level)) return null
+  const v = level.voyage
+  if (v) {
+    const b = BODIES[v.from ?? 'earth']
+    const star = b.parent ? BODIES[b.parent] : null
+    const r = b.radius + (v.parkingKm ?? 0) * 1000
+    const rows = [
+      { label: 'Start', value: v.parkingKm !== undefined ? `${b.name} · ${v.parkingKm} km parking orbit` : `on the way to ${BODIES[v.target].name}` },
+      { label: 'Gravity', value: `${(b.mu / b.radius ** 2).toFixed(2)} m/s² (${(b.mu / b.radius ** 2 / G0).toFixed(2)} g)` },
+    ]
+    if (v.parkingKm !== undefined) rows.push({ label: 'Orbit speed', value: `√(μ/r) = ${(Math.sqrt(b.mu / r) / 1000).toFixed(2)} km/s` })
+    if (star) rows.push({ label: 'Star', value: star.id === 'sun' ? 'the Sun' : `${star.name} · ${(star.mu / BODIES.sun.mu).toFixed(2)} Sun masses` })
+    return rows
+  }
+  if (level.nbody) return [{ label: 'Start', value: `about ${level.nbody.system.name} (the level's own orbit)` }]
+  if (level.binaryHop) {
+    const h = level.binaryHop
+    const s = h.planets.find((p) => p.id === h.start.planet)!
+    return [
+      { label: 'Start', value: `${h.start.trailDeg}° behind ${s.name}, about ${BODIES.tandem.name}` },
+      { label: 'Stars', value: `${h.system.name} A and B, ${h.system.aAu} AU apart (e ${h.system.e})` },
+    ]
+  }
+  if (level.threeBody) return [{ label: 'Start', value: 'Earth–Moon space (the level\'s own orbit)' }]
+  if (level.lander) return [{ label: 'Start', value: `at ${BODIES[level.lander.body].name}, on the lander` }]
+  const s = level.start
+  return [{ label: 'Start', value: s ? `${BODIES[level.body ?? 'earth'].name} · ${s.altitudeKm} km orbit, i ${s.inclinationDeg}°` : 'in flight' }]
+}
+
 export function builderSteps(level: LevelMeta): BuilderStepId[] {
   if (!level.build) return []
-  return startsInOrbit(level) ? MID_STEPS : PAD_STEPS
+  return startsAway(level) ? MID_STEPS : PAD_STEPS
 }
 
 /** Surface gravity of a world, μ/R², m/s². */
@@ -399,7 +440,9 @@ export function needWhy(n: Need): string {
   switch (n.kind) {
     case 'orbit':
       if (Math.abs(n.ideal) < 1) return `need = v_orbit + losses − spin = ${dvText(n.ideal)} + ${dvText(n.losses)} − ${dvText(n.spin)} = ${dvText(n.total)}`
-      return `need = v_orbit + losses − spin = ${kms(n.ideal)} + ${kms(n.losses)} − ${kms(n.spin)} = ${kms(n.total)} km/s`
+      return n.spin < 0
+        ? `need = v_orbit + losses + the spin against you = ${kms(n.ideal)} + ${kms(n.losses)} + ${kms(-n.spin)} = ${kms(n.total)} km/s`
+        : `need = v_orbit + losses − spin = ${kms(n.ideal)} + ${kms(n.losses)} − ${kms(n.spin)} = ${kms(n.total)} km/s`
     case 'hop':
       return `need = climb + losses = ${kms(n.ideal)} + ${kms(n.losses)} = ${kms(n.total)} km/s`
     default:
@@ -413,7 +456,7 @@ export function needWhy(n: Need): string {
 export function buildChecks(level: LevelMeta, config: VehicleConfig, site: LaunchSite = resolveSite(level), plan: FlightPlanChoice = {}): BuildCheck[] {
   const flown = levelConfig(config, level)
   const steps = builderSteps(level)
-  const pad = !startsInOrbit(level)
+  const pad = !startsAway(level)
   const out: BuildCheck[] = []
 
   // Δv against the Need.
@@ -421,12 +464,14 @@ export function buildChecks(level: LevelMeta, config: VehicleConfig, site: Launc
   const budget = stackBudget(level, flown)
   const parts = (['boosters', 's1', 's2', 'kick', 'sat'] as const).map((id) => budget.byStage[id].dv).filter((x) => x > 0)
   const dvOk = need.total <= 0 || budget.total >= need.total
+  // 45: launched against the spin (negative spin in the Need): the heading, on the Mission step's planner, is the fix.
+  const against = !dvOk && need.spin < 0 && steps.includes('mission')
   out.push({
     id: 'dv',
     ok: dvOk,
-    text: need.total <= 0 ? `Δv ${kms(budget.total)} km/s · no burn needed here` : `Δv ${kms(budget.total)} km/s · needs ${dvText(need.total)}${dvOk ? '' : ` · short ${kms(need.total - budget.total)}`}`,
+    text: need.total <= 0 ? `Δv ${kms(budget.total)} km/s · no burn needed here` : `Δv ${kms(budget.total)} km/s · needs ${dvText(need.total)}${dvOk ? '' : ` · short ${kms(need.total - budget.total)}`}${against ? ' · launched against the spin' : ''}`,
     why: `Δv = Σ Isp·g₀·ln(m₀/m_f) = ${parts.length ? parts.map(kms).join(' + ') : '0'} = ${kms(budget.total)} km/s; ${needWhy(need)}`,
-    fixStep: dvOk ? null : dvFix(level, flown, steps),
+    fixStep: dvOk ? null : against ? 'mission' : dvFix(level, flown, steps),
   })
 
   if (pad) {
@@ -503,7 +548,7 @@ export function stackWords(c: VehicleConfig): string[] {
 function missingParts(level: LevelMeta, flown: VehicleConfig, steps: BuilderStepId[]): { text: string; fixStep: BuilderStepId } | null {
   const b = level.build
   if (b && !b.deliveries.includes('direct') && deliveryOf(flown) === 'direct') return { text: 'No delivery stage: this payload cannot reach its orbit on Stage 2', fixStep: 'delivery' }
-  if (startsInOrbit(level)) return null
+  if (startsAway(level)) return null
   const lift = flown.s1.fuelFraction > 0 || flown.boosterCount > 0 || (flown.heavyBoosters ?? 0) > 0
   if (!lift) return { text: 'Nothing lifts it: Stage 1 is empty and there are no boosters', fixStep: steps.includes('s1') ? 's1' : 'boosters' }
   const orbit = level.goal.type !== 'altitude'
@@ -565,6 +610,8 @@ export interface StepAdvice {
  */
 export function stepAdvice(step: BuilderStepId, level: LevelMeta, config: VehicleConfig, site: LaunchSite = resolveSite(level), plan: FlightPlanChoice = {}): StepAdvice | null {
   const steps = builderSteps(level)
+  // The Mission step has no parts to try (45's heading lives on its planner).
+  if (step === 'mission') return null
   const failing = buildChecks(level, config, site, plan).filter((c) => !c.ok && c.fixStep === step)
   if (!failing.length) return null
   const opts = stepOptions(step, level, config, site)

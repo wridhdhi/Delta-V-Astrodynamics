@@ -15,6 +15,7 @@ import type { KeplerCard } from './kepler'
 import type { FlightPlanChoice, LevelMeta, Need } from './levels'
 import type { GoalCheck } from './mission'
 import { tourNeed, tourPreview, tourSetup, validateTour, type TourGoal } from './grandTour'
+import { binaryHopNeed, binaryHopPreview, binaryHopSetup, validateBinaryHop, type STypeGoal } from './binaryHop'
 import { nbodyNeed, nbodyPreview, nbodySetup, validateNBody } from './nbodyLevel'
 import { threeBodyNeed, threeBodyPreview, threeBodySetup, validateThreeBody } from './threeBody'
 
@@ -68,10 +69,10 @@ export interface GalaxyGoal {
   holdPeriods: number
 }
 
-export type FieldGoal = LibrationGoal | StationGoal | LunarOrbitGoal | CircumbinaryGoal | GalaxyGoal | TourGoal
+export type FieldGoal = LibrationGoal | StationGoal | LunarOrbitGoal | CircumbinaryGoal | GalaxyGoal | STypeGoal | TourGoal
 
 export function isFieldGoal(g: { type: string }): g is FieldGoal {
-  return g.type === 'libration' || g.type === 'station' || g.type === 'lunar-orbit' || g.type === 'circumbinary' || g.type === 'galaxy-orbit' ||
+  return g.type === 'libration' || g.type === 'station' || g.type === 'lunar-orbit' || g.type === 'circumbinary' || g.type === 'galaxy-orbit' || g.type === 'stype-orbit' ||
     g.type === 'slots' || g.type === 'fetch' || g.type === 'aerocapture' || g.type === 'tour'
 }
 
@@ -91,6 +92,8 @@ export interface FieldChoice {
   tofDays?: number
   /** Act XIII: the level's one knob (revolutions per slot, PDI range, periapsis aim, the tour). */
   tour?: number
+  /** 12.4: the planet to hop to (an id of level.binaryHop.planets). */
+  hopTarget?: string
 }
 
 /** Numbers the ★★ / ★★★ tests of these levels read. */
@@ -118,6 +121,7 @@ export type FieldFail =
   | 'no-capture'
   | 'collision'
   | 'off-site'
+  | 'stype-unstable'
 
 // ---------------------------------------------------------------------------
 // HUD and scene
@@ -132,7 +136,7 @@ export interface FieldRow {
 }
 
 export interface FieldHud {
-  level: 'IX' | 'X' | 'XIII'
+  level: 'IX' | 'X' | 'XII' | 'XIII'
   kind: string
   /** Short status line (what happens next). */
   status: string
@@ -217,7 +221,7 @@ export interface FieldFlown {
 // ---------------------------------------------------------------------------
 
 export interface FieldFlight {
-  readonly level: 'IX' | 'X' | 'XIII'
+  readonly level: 'IX' | 'X' | 'XII' | 'XIII'
   /** J (Act XIII): release what the flight lets go (a smallsat, a rover); true when it did. Absent: the sim's own release. */
   release?(): boolean
   /** Before each stepped sim step: the guidance (burns, trims). */
@@ -261,6 +265,7 @@ export function fieldSetup(level: LevelMeta, plan: FlightPlanChoice = {}, config
   if (level.threeBody) return threeBodySetup(level, plan)
   if (level.nbody) return nbodySetup(level, plan)
   if (level.tour) return tourSetup(level, plan, config)
+  if (level.binaryHop) return binaryHopSetup(level, plan)
   return null
 }
 
@@ -268,6 +273,7 @@ export function fieldPreview(level: LevelMeta, plan: FlightPlanChoice = {}): Fie
   if (level.threeBody) return threeBodyPreview(level, plan)
   if (level.nbody) return nbodyPreview(level, plan)
   if (level.tour) return tourPreview(level, plan)
+  if (level.binaryHop) return binaryHopPreview(level, plan)
   return null
 }
 
@@ -275,6 +281,7 @@ export function fieldNeed(level: LevelMeta, plan: FlightPlanChoice = {}): Need |
   if (level.threeBody) return threeBodyNeed(level, plan)
   if (level.nbody) return nbodyNeed(level, plan)
   if (level.tour) return tourNeed(level, plan)
+  if (level.binaryHop) return binaryHopNeed(level, plan)
   return null
 }
 
@@ -285,5 +292,6 @@ export function validateField(level: LevelMeta, fail: (why: string) => never): v
   if (level.start) fail('a three-body or n-body level sets its own start')
   if (level.threeBody) validateThreeBody(level, fail)
   else if (level.nbody) validateNBody(level, fail)
-  else fail('a three-body or n-body goal needs threeBody or nbody data')
+  else if (level.binaryHop) validateBinaryHop(level, fail)
+  else fail('a three-body or n-body goal needs threeBody, nbody or binaryHop data')
 }
